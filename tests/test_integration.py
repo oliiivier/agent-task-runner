@@ -599,7 +599,7 @@ class RoutingTests(Base):
         self.assertIn("* haiku", r.stdout)
         self.assertIn("[N1   | 200k | $   ]", r.stdout)
         self.assertIn("* gemini-4-hydrogen", r.stdout)
-        self.assertIn("[N1   | 1M+  | $   ]", r.stdout)
+        self.assertIn("[N1/N2 | 1M+  | $   ]", r.stdout)
 
     def test_models_reports_usage_windows(self):
         fake_usage = json.dumps([
