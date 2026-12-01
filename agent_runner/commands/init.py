@@ -13,6 +13,7 @@ from agent_runner.config import DEFAULTS, load_config
 from agent_runner.gitutil import branch_exists, git, repo_root
 from agent_runner.probe import probe_runners
 from agent_runner.task import Fail, TASKS_DIR, read_tool_resource
+from agent_runner.ui import _ansi
 
 RULES_BEGIN = "<!-- BEGIN agent-task-runner -->"
 RULES_END = "<!-- END agent-task-runner -->"
@@ -191,8 +192,11 @@ def inject_rules(path: Path, create: bool) -> bool:
     return True
 
 
-def update_config_file(cfg_path: Path) -> list[str]:
-    """Ajoute les sections `[routing*]` manquantes dans un config.toml existant sans écraser l'existant."""
+def update_config_file(cfg_path: Path, dry_run: bool = False) -> tuple[list[str], str]:
+    """Ajoute les sections `[routing*]` manquantes dans un config.toml existant sans écraser l'existant.
+
+    Retourne (sections ajoutées, diff) ; avec `dry_run`, n'écrit rien.
+    """
     text = cfg_path.read_text()
     try:
         parsed = tomllib.loads(text)
@@ -220,10 +224,29 @@ def update_config_file(cfg_path: Path) -> list[str]:
             "usage_refresh_sec = 300    # intervalle minimal (s) entre deux interrogations de quota en cours de run\n"
             "usage_refresh_tasks = 5    # rafraîchissement paresseux toutes les N tâches\n"
         )
+    new = text
     if chunks:
         sep = "" if not text or text.endswith("\n") else "\n"
-        cfg_path.write_text(text + sep + "".join(chunks))
-    return added
+        new = text + sep + "".join(chunks)
+        if not dry_run:
+            cfg_path.write_text(new)
+    return added, _diff(text, new)
+
+
+def _color_diff(diff: str) -> str:
+    """Colore un diff unifié (rouge : retraits, vert : ajouts, cyan : repères) sur un terminal interactif."""
+    def one(ln: str) -> str:
+        if ln.startswith(("+++", "---")):
+            return _ansi("1", ln)
+        if ln.startswith("@@"):
+            return _ansi("36", ln)
+        return _ansi("32", ln) if ln.startswith("+") else _ansi("31", ln) if ln.startswith("-") else ln
+    return "\n".join(one(ln) for ln in diff.split("\n"))
+
+
+def _diff(old: str, new: str) -> str:
+    return "".join(difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True),
+                                        "config.toml", "config.toml (après)"))
 
 
 MANAGED_TABLES = ("escalation", "exclude_models", "fallback_map", "routing")
@@ -282,8 +305,7 @@ def force_config_file(cfg_path: Path, dry_run: bool = False) -> str:
         tomllib.loads(new)
     except tomllib.TOMLDecodeError as exc:  # garde-fou : ne jamais écrire un fichier invalide
         raise Fail(f"réécriture de {cfg_path} abandonnée : TOML invalide : {exc}") from exc
-    diff = "".join(difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True),
-                                        "config.toml", "config.toml (défauts)"))
+    diff = _diff(old, new)
     if diff and not dry_run:
         cfg_path.with_name(cfg_path.name + ".bak").write_text(old)
         cfg_path.write_text(new)
@@ -293,8 +315,6 @@ def force_config_file(cfg_path: Path, dry_run: bool = False) -> str:
 def cmd_init(args) -> int:
     if (args.force or args.dry_run) and not args.update_config:
         raise Fail("--force et --dry-run s'utilisent avec --update-config")
-    if args.dry_run and not args.force:
-        raise Fail("--dry-run s'utilise avec --update-config --force")
     root = repo_root()
     base = root / TASKS_DIR
     for d in ("todo", "done", "failed", "logs"):
@@ -324,21 +344,22 @@ def cmd_init(args) -> int:
         verify, tools = detect_stack(root)
         cfg_path.write_text(render_config(main, verify, tools, default_runner or "claude"))
         print(f"config.toml généré (default_runner : {default_runner or 'claude'}, verify par défaut : {verify or '-'})")
+    elif args.update_config and args.dry_run:
+        _, plain = update_config_file(cfg_path, dry_run=True)
+        forced = force_config_file(cfg_path, dry_run=True)
+        # cyan : modification douce (ajouts) ; jaune : --force (écrase des valeurs existantes)
+        for code, title, diff in (("1;36", "sans --force : sections manquantes ajoutées", plain),
+                                  ("1;33", "avec --force : sections gérées remises aux défauts", forced)):
+            print(_ansi(code, f"=== {title} ==="))
+            print(_color_diff(diff.rstrip("\n")) if diff else _ansi("2", "(aucun changement)"))
+        print("(--dry-run : config.toml non modifié)")
     elif args.update_config and args.force:
-        diff = force_config_file(cfg_path, dry_run=args.dry_run)
-        if not diff:
-            print("config.toml déjà aux valeurs par défaut")
-        elif args.dry_run:
-            print(diff, end="" if diff.endswith("\n") else "\n")
-            print("(--dry-run : config.toml non modifié)")
-        else:
-            print(f"config.toml réécrit (sections gérées remises aux défauts) ; sauvegarde : {cfg_path.name}.bak")
+        diff = force_config_file(cfg_path)
+        print("config.toml réécrit (sections gérées remises aux défauts) ; sauvegarde : config.toml.bak"
+              if diff else "config.toml déjà aux valeurs par défaut")
     elif args.update_config:
-        added = update_config_file(cfg_path)
-        if added:
-            print(f"config.toml complété ({', '.join(added)})")
-        else:
-            print("config.toml déjà à jour")
+        added, _ = update_config_file(cfg_path)
+        print(f"config.toml complété ({', '.join(added)})" if added else "config.toml déjà à jour")
     if args.with_agent_rules:
         inject_rules(root / "CLAUDE.md", create=True)
         inject_rules(root / "AGENTS.md", create=False)

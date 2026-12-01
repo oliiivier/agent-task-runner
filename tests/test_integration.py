@@ -231,12 +231,15 @@ class InitTests(Base):
         cfg_path.write_text(stale)
         # --force / --dry-run sans --update-config (ou --dry-run sans --force) : refusés
         self.assertEqual(self.runner("init", "--force").returncode, 1)
-        self.assertEqual(self.runner("init", "--update-config", "--dry-run").returncode, 1)
-        # dry-run : diff affiché, rien d'écrit
-        r = self.runner("init", "--update-config", "--force", "--dry-run")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("-agy = [\"gemini-3.8-flash\"", r.stdout)
-        self.assertEqual(cfg_path.read_text(), stale)
+        # dry-run (avec ou sans --force) : montre les deux diffs, sans rien écrire
+        for extra in ([], ["--force"]):
+            r = self.runner("init", "--update-config", "--dry-run", *extra)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("=== sans --force", r.stdout)
+            self.assertIn("(aucun changement)", r.stdout)  # sans --force : routing déjà présent
+            self.assertIn("=== avec --force", r.stdout)
+            self.assertIn('-agy = ["gemini-3.8-flash"', r.stdout)
+            self.assertEqual(cfg_path.read_text(), stale)
         self.assertFalse((self.repo / ".agent-tasks/config.toml.bak").exists())
         # force : sections gérées remises aux défauts, le reste conservé, sauvegarde créée
         r = self.runner("init", "--update-config", "--force")

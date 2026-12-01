@@ -252,7 +252,7 @@ Usage:
     --with-agent-rules                  Ajoute les consignes dans CLAUDE.md / règles agy
     --update-config                     Complète un config.toml existant avec les sections manquantes ([routing])
     --force                             Avec --update-config : remet [escalation], [exclude_models], [fallback_map.*] et [routing*] aux défauts (sauvegarde config.toml.bak)
-    --dry-run                           Avec --update-config --force : affiche le diff sans écrire
+    --dry-run                           Avec --update-config : affiche les diffs sans puis avec --force, sans écrire
   agent-runner run [options]            Exécute les tâches présentes dans .agent-tasks/todo/
     --batch <nom>                       Ne traite que les tâches appartenant au lot <nom>
     --dry-run                           Affiche le plan d'exécution et les chaînes d'escalade sans exécuter

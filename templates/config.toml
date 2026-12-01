@@ -18,7 +18,7 @@ strict_allowed_tools = false   # true : pas de repli auto vers un runner qui ign
 # agy : familles sans suffixe d'effort ; le runner compose `<famille>-<effort>` d'après `agy models`
 # (`agent-runner models` affiche le catalogue disponible).
 [escalation]
-claude = ["haiku", "sonnet", "opus", "fable"]
+claude = ["haiku", "sonnet", "opus"]
 agy = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
 codex = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"]
 
