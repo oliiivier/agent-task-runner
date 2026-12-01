@@ -96,7 +96,7 @@ Chaque fournisseur (`runner`) dispose d'une **liste ordonnée de modèles** alla
 ```toml
 [escalation]
 claude = ["haiku", "sonnet", "opus", "fable"]
-agy    = ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon", "gemini-4-neon"]  # familles, sans suffixe d'effort
+agy    = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]  # familles, sans suffixe d'effort
 ```
 
 Lorsqu'une tâche s'exécute :
@@ -169,7 +169,7 @@ Extraire `RemoteSyncBanner` depuis `ReaderScreen.kt` (lignes 1420 à 1790) vers 
 ### 4.4. Routage dynamique entre runners (`fallback_runner`)
 
 * **Quota / indisponibilité :** une tentative dont l'erreur CLI correspond à une limite du fournisseur (limite d'usage, `rate limit`, `quota`, `RESOURCE_EXHAUSTED`, surcharge 429/529) est journalisée `quota`. Elle **n'entraîne pas d'escalade** chez ce fournisseur : le runner est marqué indisponible pour le reste du `run`, et la tâche bascule sur `fallback_runner` en conservant le travail partiel.
-* **Transposition des modèles :** `model`, `max_model`, `--model` et le rang atteint sont transposés vers la chaîne du runner de repli selon `[fallback_map.<destination>]` (défaut claude→agy : `haiku→gemini-3.8-flash`, `sonnet→gemini-4-argon`, `opus`/`fable→gemini-4-neon` ; agy→claude : `gemini-3.8-flash→haiku`, `hydrogen`/`argon→sonnet`, `neon→opus`), à défaut au rang relatif équivalent arrondi vers le haut.
+* **Transposition des modèles :** `model`, `max_model`, `--model` et le rang atteint sont transposés vers la chaîne du runner de repli selon `[fallback_map.<destination>]` (défaut claude→agy : `haiku→gemini-4-hydrogen`, `sonnet→gemini-4-carbon`, `opus`/`fable→gemini-4-neon` ; agy→claude : `hydrogen→haiku`, `carbon→sonnet`, `neon→opus`), à défaut au rang relatif équivalent arrondi vers le haut.
 * **Choix au lancement :** `agent-runner run --avoid-runner claude` fait partir d'emblée sur leur `fallback_runner` les tâches dont le runner nominal est `claude` (quota presque plein) sans modifier les fiches ; un runner indisponible (cf. §4.6) est traité de la même façon.
 * **Repli automatique :** une fiche sans `fallback_runner` se replie sur l'autre runner, avec la même transposition des modèles, tant que `auto_fallback = true` (défaut de la configuration). `fallback_runner: none` interdit tout repli pour cette fiche (garde-fous propres à claude : `allowed_tools`, `max_turns`, budget) ; `auto_fallback = false` rétablit globalement « pas de champ = pas de repli ». `--dry-run` signale ces replis par `repli auto`. Les replis vers un runner qui n'applique pas `allowed_tools` (agy, codex) sont signalés par `[sans restriction d'outils]` ; `strict_allowed_tools = true` (défaut `false`) supprime ces replis automatiques et rejette un `fallback_runner` explicite de ce type.
 

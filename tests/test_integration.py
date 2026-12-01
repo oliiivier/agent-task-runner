@@ -70,9 +70,8 @@ if os.environ.get("FAKE_AGY_LOGGED_OUT") == "1":
 if argv == ["models"]:
     print("Fetching available models...")
     for m in ["gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
-              "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high",
-              "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high",
-              "gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-3.8-flash-high",
+              "gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high",
+              "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
               "claude-opus-5-5-high", "gemini-pro-orchestrator-neon"]:
         print(f"{m}\tLabel")
     sys.exit(0)
@@ -514,10 +513,10 @@ class RoutingTests(Base):
         r = self.runner("run", FAKE_QUOTA_MODELS="sonnet")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         calls = [(c.get("runner", "claude"), c["model"]) for c in self.calls()]
-        # sonnet -> quota -> argon (fallback_map), xhigh indisponible sur argon -> high ;
+        # sonnet -> quota -> carbon (fallback_map), xhigh indisponible sur carbon -> high ;
         # la tâche 2 part directement sur agy (claude marqué indisponible).
-        self.assertEqual(calls, [("claude", "sonnet"), ("agy", "gemini-4-argon-high"),
-                                 ("agy", "gemini-3.8-flash-low")])
+        self.assertEqual(calls, [("claude", "sonnet"), ("agy", "gemini-4-carbon-high"),
+                                 ("agy", "gemini-4-hydrogen-low")])
         self.assertNotIn("--effort", self.calls()[1]["argv"])
         self.assertEqual([row[-1] for row in self.usage_rows()], ["quota", "success", "success"])
         self.assertEqual([row[4] for row in self.usage_rows()], ["claude", "agy", "agy"])
@@ -553,7 +552,7 @@ class RoutingTests(Base):
         r = self.runner("run", "--dry-run")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("ultra", r.stderr)
-        self.assertIn("gemini-4-hydrogen-high -> gemini-4-argon-high -> gemini-4-neon-high", r.stdout)
+        self.assertIn("gemini-4-hydrogen-high -> gemini-4-carbon-high -> gemini-4-neon-high", r.stdout)
 
     def test_models_reports_availability(self):
         r = self.runner("models", FAKE_AGY_LOGGED_OUT="1")
@@ -568,7 +567,7 @@ class RoutingTests(Base):
         self.assertIn("capacités        : allowed_tools: non | max_turns: non | max_budget: non | timeout: oui", r.stdout)
         self.assertIn("* haiku", r.stdout)
         self.assertIn("[N1   | 200k | $   ]", r.stdout)
-        self.assertIn("* gemini-3.8-flash", r.stdout)
+        self.assertIn("* gemini-4-hydrogen", r.stdout)
         self.assertIn("[N1   | 1M+  | $   ]", r.stdout)
 
     def test_models_reports_usage_windows(self):
@@ -593,14 +592,14 @@ class RoutingTests(Base):
     def test_auto_fallback_without_fallback_runner(self):
         self.add_task("01-a.md", model="sonnet", max_model="opus")  # pas de fallback_runner
         r = self.runner("run", "--dry-run", FAKE_CLAUDE_LOGGED_OUT="1")
-        self.assertIn("01-a.md  agy     gemini-4-argon-medium -> gemini-4-neon-medium  "
+        self.assertIn("01-a.md  agy     gemini-4-carbon-medium -> gemini-4-neon-medium  "
                       "(au lieu de claude, repli auto)", r.stdout)
         r = self.runner("run", "--dry-run")
         self.assertIn("01-a.md  claude  sonnet -> opus  (repli auto agy)", r.stdout)
         r = self.runner("run", FAKE_QUOTA_MODELS="sonnet")  # quota : bascule aussi sans fallback_runner
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual([(c.get("runner", "claude"), c["model"]) for c in self.calls()],
-                         [("claude", "sonnet"), ("agy", "gemini-4-argon-medium")])
+                         [("claude", "sonnet"), ("agy", "gemini-4-carbon-medium")])
 
     def test_auto_fallback_disabled_by_config(self):
         cfg = self.repo / ".agent-tasks/config.toml"
@@ -660,8 +659,8 @@ class RoutingTests(Base):
         self.add_task("03-n3.md", level="N3")
         r = self.runner("run", "--dry-run")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("01-n1.md  agy     gemini-3.8-flash-low -> gemini-4-hydrogen-low", r.stdout)
-        self.assertIn("02-n2.md  agy     gemini-4-hydrogen-medium -> gemini-4-argon-medium", r.stdout)
+        self.assertIn("01-n1.md  agy     gemini-4-hydrogen-low -> gemini-4-carbon-low", r.stdout)
+        self.assertIn("02-n2.md  agy     gemini-4-hydrogen-medium -> gemini-4-carbon-medium", r.stdout)
         self.assertIn("03-n3.md  claude  opus -> fable", r.stdout)
         self.assertIn("[niveau N1, usage inconnu]", r.stdout)
         self.assertIn("[niveau N3, usage inconnu]", r.stdout)
@@ -754,7 +753,7 @@ class ImprovementTests(Base):
 
     def test_agy_headless_permission_denied_stops_escalation(self):
         self.init()
-        self.add_task("01-a.md", runner="agy", model="gemini-3.8-flash", max_model="gemini-4-hydrogen")
+        self.add_task("01-a.md", runner="agy", model="gemini-4-hydrogen", max_model="gemini-4-carbon")
         r = self.runner("run", FAKE_AGY_HEADLESS_DENIED="1")
         self.assertEqual(r.returncode, 1)
         self.assertIn('permission = "bypass"', r.stderr)
@@ -984,7 +983,7 @@ class OperationsTests(Base):
         }) + "\n"
         # En mode accept, une sortie d'outil JSON contenant le motif ne doit pas déclencher permission_denied
         ad = AgyAdapter()
-        req_accept = RunRequest(prompt="p", model="gemini-3.8-flash-medium", cwd=ROOT,
+        req_accept = RunRequest(prompt="p", model="gemini-4-hydrogen-medium", cwd=ROOT,
                                 allowed_tools=[], max_turns=10, timeout_sec=60,
                                 max_budget_usd=None, permission_mode="accept")
         ad.build_command(req_accept)
@@ -993,7 +992,7 @@ class OperationsTests(Base):
         ad.finalize(st, [tool_event], req_accept)
         self.assertFalse(st.permission_denied)
         # En mode bypass, même une ligne texte brute ne doit pas déclencher permission_denied
-        req_bypass = RunRequest(prompt="p", model="gemini-3.8-flash-medium", cwd=ROOT,
+        req_bypass = RunRequest(prompt="p", model="gemini-4-hydrogen-medium", cwd=ROOT,
                                 allowed_tools=[], max_turns=10, timeout_sec=60,
                                 max_budget_usd=None, permission_mode="bypass")
         ad.build_command(req_bypass)

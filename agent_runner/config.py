@@ -35,16 +35,15 @@ DEFAULTS: dict = {
     # Équivalences explicites lors d'une bascule vers un runner de repli (clé = runner de destination).
     # À défaut, transposition au rang relatif dans la chaîne, arrondie vers le haut.
     "fallback_map": {
-        "agy": {"haiku": "gemini-3.8-flash", "sonnet": "gemini-4-argon", "opus": "gemini-4-neon",
+        "agy": {"haiku": "gemini-4-hydrogen", "sonnet": "gemini-4-carbon", "opus": "gemini-4-neon",
                 "fable": "gemini-4-neon"},
-        "claude": {"gemini-3.8-flash": "haiku", "gemini-4-hydrogen": "sonnet", "gemini-4-argon": "sonnet",
-                   "gemini-4-neon": "opus"},
+        "claude": {"gemini-4-hydrogen": "haiku", "gemini-4-carbon": "sonnet", "gemini-4-neon": "opus"},
     },
     "extra_args": {},
     "routing": {
         "level_runner": {"N1": "agy", "N2": "agy", "N3": "claude"},
         "quota_threshold": {"claude": 80.0, "agy": 80.0, "codex": 80.0},
-        "model_quota_threshold": {"argon": 60.0},
+        "model_quota_threshold": {},
         "reset_grace_min": 20,
         "usage_refresh_sec": 300,
         "usage_refresh_tasks": 5,

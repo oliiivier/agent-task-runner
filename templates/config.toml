@@ -19,7 +19,7 @@ strict_allowed_tools = false   # true : pas de repli auto vers un runner qui ign
 # (`agent-runner models` affiche le catalogue disponible).
 [escalation]
 claude = ["haiku", "sonnet", "opus", "fable"]
-agy = ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon", "gemini-4-neon"]
+agy = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
 codex = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"]
 
 # Modèles à ne jamais utiliser via un CLI (motifs fnmatch).
@@ -28,15 +28,14 @@ agy = ["claude-*"]
 
 # Équivalences lors d'une bascule vers le runner de repli (table = runner de destination).
 [fallback_map.agy]
-"haiku" = "gemini-3.8-flash"
-"sonnet" = "gemini-4-argon"
+"haiku" = "gemini-4-hydrogen"
+"sonnet" = "gemini-4-carbon"
 "opus" = "gemini-4-neon"
 "fable" = "gemini-4-neon"
 
 [fallback_map.claude]
-"gemini-3.8-flash" = "haiku"
-"gemini-4-hydrogen" = "sonnet"
-"gemini-4-argon" = "sonnet"
+"gemini-4-hydrogen" = "haiku"
+"gemini-4-carbon" = "sonnet"
 "gemini-4-neon" = "opus"
 
 # Arguments CLI supplémentaires par runner.
@@ -61,5 +60,4 @@ reset_grace_min = 20       # relâche le seuil si le reset est imminent (<= N mi
 usage_refresh_sec = 300    # intervalle minimal (s) entre deux interrogations de quota en cours de run
 usage_refresh_tasks = 5    # rafraîchissement paresseux toutes les N tâches
 
-[routing.model_quota_threshold]
-argon = 60.0               # au-delà de 60%, évite de démarrer sur gemini-4-argon sans bloquer flash/hydrogen
+# [routing.model_quota_threshold]   # modèle à quota dédié : <groupe> = 60.0 (déclarer `quota_group` dans l'adaptateur)

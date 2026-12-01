@@ -18,7 +18,7 @@ Tu planifies ; tu n'exécutes pas. Chaque fiche sera exécutée plus tard par un
 4. **Runners disponibles, capacités et validation des modèles.** Lance `agent-runner models` avant de générer les fiches.
    - **Disponibilité :** Sa première ligne (`runners disponibles : …`) fait foi : n'écris dans `runner` et `fallback_runner` **que des runners disponibles** (installés, connectés et autorisés par `runners` dans `config.toml`). Si un seul est disponible, utilise-le partout, n'écris pas de `fallback_runner` vers le runner absent (`none` reste valable pour interdire le repli) et ignore les consignes propres à l'autre runner ; signale à l'utilisateur le runner indisponible et son motif.
    - **Capacités et fenêtres d'usage :** `agent-runner models` affiche pour chaque runner ses fenêtres d'usage en direct (`session (5h)`, `semaine (7j)` : critère discriminant contre les HTTP 429), ses capacités (`allowed_tools`, `max_turns`, `max_budget`, `timeout`) et ses modèles (`[Niveau | Contexte | Coût]`). Décide du runner et du modèle de chaque fiche d'après ces données (voir *Choisir le runner et le repli*).
-   - **Validation de chaîne :** `model` et `max_model` doivent appartenir à la chaîne `[escalation]` du runner (sinon la fiche est rejetée). Pour `agy`, indique uniquement la **famille** (`gemini-4-argon`), `effort` compose la variante (`<famille>-<effort>`, ou l'effort disponible le plus proche — ex. `xhigh` devient `high` sur `argon`) ; n'écris jamais d'identifiant `claude-*` pour `agy` (quota très réduit).
+   - **Validation de chaîne :** `model` et `max_model` doivent appartenir à la chaîne `[escalation]` du runner (sinon la fiche est rejetée). Pour `agy`, indique uniquement la **famille** (`gemini-4-carbon`), `effort` compose la variante (`<famille>-<effort>`, ou l'effort disponible le plus proche — ex. `xhigh` devient `high` sur `carbon`) ; n'écris jamais d'identifiant `claude-*` pour `agy` (quota très réduit).
 5. **Vérification rapide et ciblée (`verify_cmd`).** Fixe un `verify_cmd` rapide et limité au module modifié (sauf passe finale globale ou audit), pour qu'un échec soit détecté vite et relayé au modèle supérieur sans ralentir chaque tentative. Un agent qui tourne en rond est coupé par `max_turns` (claude) ou `timeout_sec` (agy). Si `verify_cmd` peut être long (simulateur, suite lente), fixe `verify_timeout_sec` ; après un échec, le runner relance une correction sur le même modèle (`verify_retries`, défaut 1) avant d'escalader. La fiabilité de `verify_cmd` conditionne le niveau.
 6. **Un commit par tâche** (`require_commit: true`, message en anglais, format conventionnel), sauf baseline/audit (`require_commit: false`).
 7. **Cohérence de lot.** Regroupe les tâches dépendantes dans un même `batch` avec la même `branch` et fixe `merge_strategy` (`none`, `auto_ff`, `auto_no_ff`).
@@ -39,15 +39,15 @@ Tu planifies ; tu n'exécutes pas. Chaque fiche sera exécutée plus tard par un
 | `logic:none` + `amb:zero` | `N1` | `low` | `agy` (ou `claude` si `move-lines`) | `false` |
 | `logic:local` + `verify:strong` + `amb:zero` | `N1` *(escalade N2)* | `medium` | selon `read_footprint` | `false` |
 | `logic:local` + `amb:bounded` | `N2` | `medium` | `agy` si `read:large`, sinon défaut | `false` |
-| `logic:local` + (`verify:compile_only` ou `amb:open`) | `N2` | `high` | selon `read_footprint` | `true` *(autorise `argon`/`opus` en escalade)* |
+| `logic:local` + (`verify:compile_only` ou `amb:open`) | `N2` | `high` | selon `read_footprint` | `true` *(autorise `carbon`/`opus` en escalade)* |
 | `logic:systemic` (motif bloquant explicite) | `N3` | `high` | `claude` (ou `agy` si `read:large`) | `true` |
 
 - **Motif obligatoire pour `N3` et `allow_premium: true`** : cite le critère bloquant en commentaire (concurrence, FFI/mémoire, invariant multi-modules, sécurité, `verify:weak`). Sinon reste en `N1`/`N2` avec `allow_premium: false`.
 
-| Niveau | `claude` | `agy` (chaîne : `gemini-3.8-flash < gemini-4-hydrogen < gemini-4-argon < gemini-4-neon`) | `max_turns` | `timeout_sec` |
+| Niveau | `claude` | `agy` (chaîne : `gemini-4-hydrogen < gemini-4-carbon < gemini-4-neon`) | `max_turns` | `timeout_sec` |
 | :--- | :--- | :--- | :---: | :---: |
-| **N1 — Mécanique** | `model: haiku`, `effort: low`, `max_model: sonnet` | `model: gemini-3.8-flash`, `effort: low`, `max_model: gemini-4-hydrogen` | 20 | 600 |
-| **N2 — Logique locale** | `model: sonnet`, `effort: medium`, `max_model: opus` | `model: gemini-4-hydrogen`, `effort: medium`, `max_model: gemini-4-argon` | 30 | 900 |
+| **N1 — Mécanique** | `model: haiku`, `effort: low`, `max_model: sonnet` | `model: gemini-4-hydrogen`, `effort: low`, `max_model: gemini-4-hydrogen` | 20 | 600 |
+| **N2 — Logique locale** | `model: sonnet`, `effort: medium`, `max_model: opus` | `model: gemini-4-hydrogen`, `effort: medium`, `max_model: gemini-4-carbon` | 30 | 900 |
 | **N3 — Transverse / risqué** | `model: opus`, `effort: high`, `max_model: fable` | `model: gemini-4-neon`, `effort: high` (`xhigh` si très difficile) | 60 | 1500 |
 | **Audit / baseline** | `model: sonnet`, `effort: low`, `escalate: false`, `require_commit: false` | `model: gemini-4-hydrogen`, `effort: low`, `escalate: false`, `require_commit: false` | 20 | 600 |
 
@@ -76,10 +76,8 @@ Examine en premier lieu la ligne `fenêtres d'usage` renvoyée par `agent-runner
 - **Runner saturé ou en alerte (> 70-75%)** :
   - Si la **session (5h)** ou la **semaine** d'un runner (souvent `claude`) dépasse **75%**, **ne planifie PAS les tâches sur ce runner**. Bascule le nominal vers l'autre runner (`runner: agy`, `fallback_runner: claude`) pour éviter le blocage immédiat à l'exécution (erreur HTTP 429).
   - Si la fenêtre hebdomadaire est critique (> 85%), réserve impérativement le runner saturé aux seules micro-tâches chirurgicales impossibles sur l'autre runner.
-- **Quota spécifique `argon (7j)` sur `agy`** :
-  - `agy` expose une 3e métrique dédiée : `argon (7j)`. Si **`argon (7j) > 60%`**, **ne jamais démarrer sur `gemini-4-argon`** (y compris en N2) : démarre sur `gemini-4-hydrogen` et réserve `argon` uniquement aux escalades N2 ou aux audits critiques.
 - **Répartition intelligente si marge disponible (< 70%)** :
-  - **Préservation de la session 5h de Claude** : délester systématiquement les tâches mécaniques N1 et la lecture/documentation vers `agy` (`gemini-3.8-flash`), afin de conserver le quota horaire et hebdomadaire de Claude pour les tâches complexes N2/N3.
+  - **Préservation de la session 5h de Claude** : délester systématiquement les tâches mécaniques N1 et la lecture/documentation vers `agy` (`gemini-4-hydrogen` en `low`), afin de conserver le quota horaire et hebdomadaire de Claude pour les tâches complexes N2/N3.
   - **Lots volumineux** : sur un lot de plus de 5 tâches, panache les runners selon la nature des tâches au lieu de tout router sur un seul fournisseur.
 
 ### 2. Critères d'affectation technique du runner
