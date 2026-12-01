@@ -1,6 +1,7 @@
 """Commande agent-runner init : initialisation d'un dépôt."""
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import sys
@@ -38,29 +39,14 @@ def detect_stack(root: Path) -> tuple[str, list[str]]:
     return verify, tools
 
 
-def render_config(main: str, verify: str, tools: list[str], default_runner: str = "claude") -> str:
+def models_block() -> str:
+    """Sections `[escalation]`, `[exclude_models]` et `[fallback_map.*]` aux valeurs par défaut."""
     j = json.dumps
-    allowed = list(DEFAULTS["default_allowed_tools"]) + [t for t in tools if t not in DEFAULTS["default_allowed_tools"]]
     esc = "\n".join(f"{name} = {j(chain)}" for name, chain in DEFAULTS["escalation"].items())
     excl = "\n".join(f"{name} = {j(pats)}" for name, pats in DEFAULTS["exclude_models"].items())
     fmap = "\n\n".join(f"[fallback_map.{dst}]\n" + "\n".join(f"{j(k)} = {j(v)}" for k, v in m.items())
                        for dst, m in DEFAULTS["fallback_map"].items())
-    return f"""# Configuration agent-runner (projet). Surcharge ~/.config/agent-task-runner/config.toml.
-main_branch = {j(main)}
-default_runner = {j(default_runner)}   # choisi par `agent-runner init` parmi les runners installés et connectés
-# runners = {j(list(ADAPTERS))}   # runners autorisés (défaut : tous) ; les autres sont traités comme indisponibles
-auto_fallback = true   # fiche sans fallback_runner : repli sur l'autre runner (`fallback_runner: none` l'interdit)
-default_verify_cmd = {j(verify)}
-default_allowed_tools = {j(allowed, ensure_ascii=False)}
-default_max_turns = {DEFAULTS["default_max_turns"]}
-default_timeout_sec = {DEFAULTS["default_timeout_sec"]}
-default_verify_retries = {DEFAULTS["default_verify_retries"]}   # corrections sur le même modèle après un verify_cmd en échec (0 : escalade directe)
-permission = "accept"   # "accept" (acceptEdits) ou "bypass" (--dangerously-skip-permissions)
-strict_allowed_tools = false   # true : pas de repli auto vers un runner qui ignore allowed_tools (agy, codex)
-# on_finish_cmd = 'notify-send agent-runner "$AGENT_RUNNER_STATUS : $AGENT_RUNNER_DONE/$AGENT_RUNNER_TOTAL"'
-#   lancé en fin de `run` ; variables AGENT_RUNNER_{{STATUS,EXIT_CODE,TOTAL,DONE,FAILED,DONE_IDS,FAILED_IDS,REPO}}
-
-# Chaînes d'escalade, du modèle le moins cher au plus puissant.
+    return f"""# Chaînes d'escalade, du modèle le moins cher au plus puissant.
 # agy : familles sans suffixe d'effort ; le runner compose `<famille>-<effort>` d'après `agy models`
 # (`agent-runner models` affiche le catalogue disponible).
 [escalation]
@@ -72,14 +58,12 @@ strict_allowed_tools = false   # true : pas de repli auto vers un runner qui ign
 
 # Équivalences lors d'une bascule vers le runner de repli (table = runner de destination).
 {fmap}
+"""
 
-# Arguments CLI supplémentaires par runner.
-[extra_args]
-# claude = []
-# agy = []
-# codex = []
 
-# Routage dynamique par niveau (fiches avec `level: N1|N2|N3` sans `runner` épinglé) et seuils de quota.
+def routing_block() -> str:
+    """Sections `[routing*]` aux valeurs par défaut."""
+    return """# Routage dynamique par niveau (fiches avec `level: N1|N2|N3` sans `runner` épinglé) et seuils de quota.
 [routing.level_runner]
 N1 = "agy"
 N2 = "agy"
@@ -95,6 +79,34 @@ reset_grace_min = 20       # relâche le seuil si le reset est imminent (<= N mi
 usage_refresh_sec = 300    # intervalle minimal (s) entre deux interrogations de quota en cours de run
 usage_refresh_tasks = 5    # rafraîchissement paresseux toutes les N tâches
 """
+
+
+def render_config(main: str, verify: str, tools: list[str], default_runner: str = "claude") -> str:
+    j = json.dumps
+    allowed = list(DEFAULTS["default_allowed_tools"]) + [t for t in tools if t not in DEFAULTS["default_allowed_tools"]]
+    return f"""# Configuration agent-runner (projet). Surcharge ~/.config/agent-task-runner/config.toml.
+main_branch = {j(main)}
+default_runner = {j(default_runner)}   # choisi par `agent-runner init` parmi les runners installés et connectés
+# runners = {j(list(ADAPTERS))}   # runners autorisés (défaut : tous) ; les autres sont traités comme indisponibles
+auto_fallback = true   # fiche sans fallback_runner : repli sur l'autre runner (`fallback_runner: none` l'interdit)
+default_verify_cmd = {j(verify)}
+default_allowed_tools = {j(allowed, ensure_ascii=False)}
+default_max_turns = {DEFAULTS["default_max_turns"]}
+default_timeout_sec = {DEFAULTS["default_timeout_sec"]}
+default_verify_retries = {DEFAULTS["default_verify_retries"]}   # corrections sur le même modèle après un verify_cmd en échec (0 : escalade directe)
+permission = "accept"   # "accept" (acceptEdits) ou "bypass" (--dangerously-skip-permissions)
+strict_allowed_tools = false   # true : pas de repli auto vers un runner qui ignore allowed_tools (agy, codex)
+# on_finish_cmd = 'notify-send agent-runner "$AGENT_RUNNER_STATUS : $AGENT_RUNNER_DONE/$AGENT_RUNNER_TOTAL"'
+#   lancé en fin de `run` ; variables AGENT_RUNNER_{{STATUS,EXIT_CODE,TOTAL,DONE,FAILED,DONE_IDS,FAILED_IDS,REPO}}
+
+{models_block()}
+# Arguments CLI supplémentaires par runner.
+[extra_args]
+# claude = []
+# agy = []
+# codex = []
+
+{routing_block()}"""
 
 
 def choose_default_runner(current: str, status: dict[str, str | None]) -> str | None:
@@ -214,7 +226,75 @@ def update_config_file(cfg_path: Path) -> list[str]:
     return added
 
 
+MANAGED_TABLES = ("escalation", "exclude_models", "fallback_map", "routing")
+TABLE_HEADER = re.compile(r"^\s*\[\[?\s*([^\]\s]+)\s*\]\]?\s*(#.*)?$")
+
+
+def _is_managed(table: str) -> bool:
+    return any(table == m or table.startswith(m + ".") for m in MANAGED_TABLES)
+
+
+def force_config_text(text: str) -> str:
+    """Remplace les sections gérées par l'outil (escalation, exclude_models, fallback_map, routing) par les défauts.
+
+    Les clés de premier niveau et les autres sections (extra_args, sections libres) sont conservées telles quelles.
+    Un bloc de commentaires collé juste au-dessus d'un en-tête appartient à sa section.
+    """
+    lines = text.splitlines(keepends=True)
+    starts: list[tuple[int, str]] = []
+    for i, ln in enumerate(lines):
+        m = TABLE_HEADER.match(ln)
+        if m:
+            k = i
+            while k > 0 and lines[k - 1].lstrip().startswith("#"):
+                k -= 1
+            starts.append((k, m.group(1)))
+    bounds = [k for k, _ in starts] + [len(lines)]
+    out = lines[:bounds[0]]
+    block = models_block() + "\n" + routing_block()
+    inserted = False
+    for n, (_, table) in enumerate(starts):
+        seg = lines[bounds[n]:bounds[n + 1]]
+        if not _is_managed(table):
+            out += seg
+        elif not inserted:
+            if out and out[-1].strip():
+                out.append("\n")
+            out.append(block)
+            if bounds[n + 1] < len(lines):
+                out.append("\n")
+            inserted = True
+    if not inserted:
+        sep = "" if not out or out[-1].endswith("\n") else "\n"
+        out.append(sep + ("\n" if out else "") + block)
+    return "".join(out)
+
+
+def force_config_file(cfg_path: Path, dry_run: bool = False) -> str:
+    """Réécrit les sections gérées ; retourne le diff. Sauvegarde l'ancien fichier en `config.toml.bak`."""
+    old = cfg_path.read_text()
+    try:
+        tomllib.loads(old)
+    except tomllib.TOMLDecodeError as exc:
+        raise Fail(f"{cfg_path} : TOML invalide : {exc}") from exc
+    new = force_config_text(old)
+    try:
+        tomllib.loads(new)
+    except tomllib.TOMLDecodeError as exc:  # garde-fou : ne jamais écrire un fichier invalide
+        raise Fail(f"réécriture de {cfg_path} abandonnée : TOML invalide : {exc}") from exc
+    diff = "".join(difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True),
+                                        "config.toml", "config.toml (défauts)"))
+    if diff and not dry_run:
+        cfg_path.with_name(cfg_path.name + ".bak").write_text(old)
+        cfg_path.write_text(new)
+    return diff
+
+
 def cmd_init(args) -> int:
+    if (args.force or args.dry_run) and not args.update_config:
+        raise Fail("--force et --dry-run s'utilisent avec --update-config")
+    if args.dry_run and not args.force:
+        raise Fail("--dry-run s'utilise avec --update-config --force")
     root = repo_root()
     base = root / TASKS_DIR
     for d in ("todo", "done", "failed", "logs"):
@@ -236,12 +316,23 @@ def cmd_init(args) -> int:
             fh.write(("" if not existing or existing.endswith("\n") else "\n") + ".agent-tasks/\n")
 
     cfg_path = base / "config.toml"
-    default_runner = configure_default_runner(root, cfg_path)
+    if args.dry_run and not cfg_path.exists():
+        raise Fail(f"--dry-run : {cfg_path} n'existe pas")
+    default_runner = None if args.dry_run else configure_default_runner(root, cfg_path)
     if not cfg_path.exists():
         main = next((b for b in ("main", "master") if branch_exists(root, b)), "main")
         verify, tools = detect_stack(root)
         cfg_path.write_text(render_config(main, verify, tools, default_runner or "claude"))
         print(f"config.toml généré (default_runner : {default_runner or 'claude'}, verify par défaut : {verify or '-'})")
+    elif args.update_config and args.force:
+        diff = force_config_file(cfg_path, dry_run=args.dry_run)
+        if not diff:
+            print("config.toml déjà aux valeurs par défaut")
+        elif args.dry_run:
+            print(diff, end="" if diff.endswith("\n") else "\n")
+            print("(--dry-run : config.toml non modifié)")
+        else:
+            print(f"config.toml réécrit (sections gérées remises aux défauts) ; sauvegarde : {cfg_path.name}.bak")
     elif args.update_config:
         added = update_config_file(cfg_path)
         if added:

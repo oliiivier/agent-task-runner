@@ -222,6 +222,37 @@ class InitTests(Base):
         self.assertIn("config.toml déjà à jour", r2.stdout)
         self.assertEqual(cfg_path.read_text().count("[routing.level_runner]"), 1)
 
+    def test_init_update_config_force_resets_managed_sections_only(self):
+        self.init()
+        cfg_path = self.repo / ".agent-tasks/config.toml"
+        stale = cfg_path.read_text().replace('"gemini-4-hydrogen", "gemini-4-carbon", ', '"gemini-3.8-flash", "gemini-4-argon", ')
+        stale = stale.replace('default_max_turns = 35', 'default_max_turns = 7').replace("# codex = []", 'codex = ["--x"]')
+        stale += '\n[routing.model_quota_threshold]\nargon = 60.0\n\n[mon_extra]\nx = 1\n'
+        cfg_path.write_text(stale)
+        # --force / --dry-run sans --update-config (ou --dry-run sans --force) : refusés
+        self.assertEqual(self.runner("init", "--force").returncode, 1)
+        self.assertEqual(self.runner("init", "--update-config", "--dry-run").returncode, 1)
+        # dry-run : diff affiché, rien d'écrit
+        r = self.runner("init", "--update-config", "--force", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("-agy = [\"gemini-3.8-flash\"", r.stdout)
+        self.assertEqual(cfg_path.read_text(), stale)
+        self.assertFalse((self.repo / ".agent-tasks/config.toml.bak").exists())
+        # force : sections gérées remises aux défauts, le reste conservé, sauvegarde créée
+        r = self.runner("init", "--update-config", "--force")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("config.toml.bak", r.stdout)
+        self.assertEqual((self.repo / ".agent-tasks/config.toml.bak").read_text(), stale)
+        cfg = tomllib.loads(cfg_path.read_text())
+        self.assertEqual(cfg["escalation"]["agy"], ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"])
+        self.assertNotIn("model_quota_threshold", cfg["routing"])
+        self.assertEqual(cfg["default_max_turns"], 7)
+        self.assertEqual(cfg["extra_args"], {"codex": ["--x"]})
+        self.assertEqual(cfg["mon_extra"], {"x": 1})
+        # idempotent
+        r = self.runner("init", "--update-config", "--force")
+        self.assertIn("déjà aux valeurs par défaut", r.stdout)
+
     def test_default_runner_follows_available_runners_and_is_idempotent(self):
         cfg_path = self.repo / ".agent-tasks/config.toml"
         OUT = {"FAKE_CLAUDE_LOGGED_OUT": "1"}
