@@ -54,12 +54,19 @@ class ResourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             bin_dir = tmp_path / "bin"
+            claude_home = tmp_path / "claude-home"
+            claude_home.mkdir()
+            codex_home = tmp_path / "codex-home"
+            codex_home.mkdir()
+            (claude_home / "CLAUDE.md").write_text("# Perso\n")
             env = {
                 **os.environ,
                 "BIN_DIR": str(bin_dir),
+                "CLAUDE_HOME": str(claude_home),
                 "CLAUDE_SKILLS_DIR": str(tmp_path / "claude-skills"),
                 "AGY_SKILLS_DIR": str(tmp_path / "agy-skills"),
-                "CODEX_HOME": str(tmp_path / "codex-missing"),
+                "AGY_RULES_DIR": str(tmp_path / "agy-rules"),
+                "CODEX_HOME": str(codex_home),
             }
             install_sh = str(task_mod.TOOL_ROOT / "install.sh")
             res = subprocess.run(["bash", install_sh], env=env, capture_output=True, text=True, check=False)
@@ -67,9 +74,20 @@ class ResourceTests(unittest.TestCase):
 
             binary = bin_dir / "agent-runner"
             self.assertTrue(binary.is_file() and not binary.is_symlink())
+            rule_link = tmp_path / "agy-rules" / "file-helpers.md"
+            self.assertTrue(rule_link.is_symlink())
+            claude_md = claude_home / "CLAUDE.md"
+            codex_md = codex_home / "AGENTS.md"
+            self.assertIn("BEGIN agent-task-runner-file-helpers", claude_md.read_text())
+            self.assertIn("# Perso", claude_md.read_text())
+            self.assertIn("BEGIN agent-task-runner-file-helpers", codex_md.read_text())
             help_res = subprocess.run([str(binary), "--help"], capture_output=True, text=True, check=False)
             self.assertEqual(help_res.returncode, 0, help_res.stderr)
 
             unres = subprocess.run(["bash", install_sh, "--uninstall"], env=env, capture_output=True, text=True, check=False)
             self.assertEqual(unres.returncode, 0, unres.stderr)
             self.assertFalse(binary.exists())
+            self.assertFalse(rule_link.is_symlink())
+            self.assertNotIn("BEGIN agent-task-runner-file-helpers", claude_md.read_text())
+            self.assertIn("# Perso", claude_md.read_text())
+            self.assertFalse(codex_md.exists())
