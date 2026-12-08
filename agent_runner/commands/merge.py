@@ -7,14 +7,14 @@ from agent_runner.config import load_config
 from agent_runner.frontmatter import parse_frontmatter
 from agent_runner.gitutil import branch_exists, repo_root
 from agent_runner.merge import build_merge_message, merge_batch_branch
-from agent_runner.task import Fail, TASKS_DIR, Task, parse_task
+from agent_runner.task import Fail, TASKS_DIR, Task, parse_task, task_files
 from agent_runner.ui import _ansi
 
 
 def _pending_for_batch(tasks_dir: Path, batch: str) -> list[str]:
     remaining = []
     for folder in ("todo", "failed"):
-        for p in sorted((tasks_dir / folder).glob("*.md")):
+        for p in task_files(tasks_dir / folder):
             try:
                 meta, _ = parse_frontmatter(p.read_text())
             except ValueError:
@@ -33,7 +33,7 @@ def cmd_merge(args) -> int:
     if args.batch and args.all:
         raise Fail("utiliser --batch ou --all, pas les deux")
     cfg = load_config(root)
-    done_tasks = [parse_task(p, cfg) for p in sorted((base / "done").glob("*.md"))]
+    done_tasks = [parse_task(p, cfg) for p in task_files(base / "done")]
     if not done_tasks:
         print("Aucune tâche terminée dans done/.")
         return 0

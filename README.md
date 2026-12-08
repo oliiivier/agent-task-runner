@@ -27,6 +27,7 @@ agent-runner create-plan docs/cartographie.md docs/plan.md [--batch X] [--branch
 agent-runner run --dry-run                              # plan de routage, modèles résolus et chaînes d'escalade
 agent-runner run [--batch X] [--once | --limit N] [--resume] [--continue-on-error] [--model M] [--no-escalate] [--avoid-runner R]
 agent-runner status
+agent-runner next-id                                    # prochain numéro de fiche (todo/ + done/ + failed/)
 agent-runner report [--batch X] [--last N] [--json]
 agent-runner logs [<id>] [--batch X] [--file PATH] [-f|--stream] [--verify] [--raw]
 agent-runner retry <id>                                 # ou --all
@@ -36,8 +37,8 @@ agent-runner clean [--all]
 
 ### Cycle de vie type d'un chantier
 
-1. **Planification (`create-plan` ou skill `plan-tasks`)** : produit des fiches autonomes `.agent-tasks/todo/NN-slug.md` (frontmatter YAML + corps autonome). En mode `create-plan`, si les documents sources contiennent des ambiguïtés bloquantes, l'agent s'arrête sans créer de fiches (code retour `2`), affiche ses questions et génère un prompt prêt à exécuter en session interactive ; un garde-fou Git annule aussi toute modification involontaire hors `.agent-tasks/`.
-2. **Exécution (`run`)** : dépile les tâches dans l'ordre alphanumérique, gère la création/bascule de branche, l'escalade et les replis entre runners, puis affiche un bilan FinOps (même en cas d'interruption `Ctrl-C`).
+1. **Planification (`create-plan` ou skill `plan-tasks`)** : produit des fiches autonomes `.agent-tasks/todo/NNN-slug.md` (frontmatter YAML + corps autonome). En mode `create-plan`, si les documents sources contiennent des ambiguïtés bloquantes, l'agent s'arrête sans créer de fiches (code retour `2`), affiche ses questions et génère un prompt prêt à exécuter en session interactive ; un garde-fou Git annule aussi toute modification involontaire hors `.agent-tasks/`.
+2. **Exécution (`run`)** : dépile les tâches par numéro croissant, gère la création/bascule de branche, l'escalade et les replis entre runners, puis affiche un bilan FinOps (même en cas d'interruption `Ctrl-C`).
 3. **Reprise (`triage-failed` + `retry`)** : le skill `triage-failed` analyse `.agent-tasks/failed/` et les logs `.verify.log` pour réparer ou scinder les fiches avant `agent-runner retry`.
 4. **Audit et fusion (`review-batch` + `merge`)** : si les fiches utilisent `merge_strategy: none` (recommandé pour un lot multi-tâches), le skill `review-batch` audite le diff global du lot avant `agent-runner merge` (les stratégies `auto_ff` / `auto_no_ff` fusionnent automatiquement dès la dernière tâche réussie).
 

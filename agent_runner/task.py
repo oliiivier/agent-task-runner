@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 import zipfile
 
 from agent_runner.adapters import ADAPTERS
@@ -27,6 +28,26 @@ def read_tool_resource(*parts: str, default: str | None = None) -> str:
 
 TASKS_DIR = ".agent-tasks"
 FAILURE_MARKER = "<!-- agent-runner:failure-report -->"
+
+
+def task_number(path: Path) -> int | None:
+    """Numéro en tête du nom de fiche (`012-slug.md` -> 12), None si absent."""
+    m = re.match(r"\d+", path.name)
+    return int(m.group()) if m else None
+
+
+def task_files(folder: Path) -> list[Path]:
+    """Fiches d'un dossier par numéro croissant (`99-` avant `100-`), puis par nom ; sans numéro à la fin."""
+    def key(p: Path) -> tuple[bool, int, str]:
+        n = task_number(p)
+        return n is None, n or 0, p.name
+    return sorted(folder.glob("*.md"), key=key)
+
+
+def next_task_number(tasks_dir: Path) -> str:
+    """Prochain numéro libre du dépôt (3 chiffres), tous lots confondus : todo/, done/ et failed/, `.md.disabled` compris."""
+    used = [task_number(p) or 0 for d in ("todo", "done", "failed") for p in (tasks_dir / d).glob("*.md*")]
+    return f"{max(used, default=0) + 1:03d}"
 
 
 class Fail(Exception):

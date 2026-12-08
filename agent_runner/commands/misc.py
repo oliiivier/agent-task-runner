@@ -1,4 +1,4 @@
-"""Commandes utilitaires : status, retry, clean."""
+"""Commandes utilitaires : status, next-id, retry, clean."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import sys
 
 from agent_runner.frontmatter import parse_frontmatter
 from agent_runner.gitutil import repo_root
-from agent_runner.task import FAILURE_MARKER, TASKS_DIR, Fail
+from agent_runner.task import FAILURE_MARKER, TASKS_DIR, Fail, next_task_number, task_files
 from agent_runner.ui import _ansi, _fmt_int
 
 
@@ -16,7 +16,7 @@ def cmd_status(args) -> int:
     base = root / TASKS_DIR
     if not base.is_dir():
         raise Fail("`.agent-tasks/` introuvable : lancer `agent-runner init`")
-    files = {d: sorted((base / d).glob("*.md")) for d in ("todo", "done", "failed")}
+    files = {d: task_files(base / d) for d in ("todo", "done", "failed")}
     counts = {d: len(files[d]) for d in files}
     fail_str = _ansi("1;31" if counts["failed"] else "2", f"{counts['failed']} en échec")
     print(f"{'Tâches :':<14} {_ansi('36', str(counts['todo']))} à faire, "
@@ -50,13 +50,21 @@ def cmd_status(args) -> int:
     return 0
 
 
+def cmd_next_id(args) -> int:
+    base = repo_root() / TASKS_DIR
+    if not base.is_dir():
+        raise Fail("`.agent-tasks/` introuvable : lancer `agent-runner init`")
+    print(next_task_number(base))
+    return 0
+
+
 def cmd_retry(args) -> int:
     root = repo_root()
     base = root / TASKS_DIR
     if args.all == bool(args.id):
         raise Fail("retry : indiquer un id ou --all (pas les deux)")
     moved = 0
-    for p in sorted((base / "failed").glob("*.md")):
+    for p in task_files(base / "failed"):
         if not args.all:
             try:
                 meta, _ = parse_frontmatter(p.read_text())

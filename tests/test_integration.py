@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from agent_runner.task import task_files  # noqa: E402
+
 RUNNER = ROOT / "bin" / "agent-runner"
 MOVE = ROOT / "helpers" / "move-lines"
 
@@ -263,6 +265,20 @@ class InitTests(Base):
         with tempfile.TemporaryDirectory() as d:
             r = subprocess.run([sys.executable, str(RUNNER), "init"], cwd=d, env=self.env, capture_output=True, text=True)
             self.assertEqual(r.returncode, 1)
+
+    def test_next_id_spans_all_folders_and_sorts_numerically(self):
+        self.init()
+        base = self.repo / ".agent-tasks"
+        self.assertEqual(self.runner("next-id").stdout, "001\n")
+        for rel in ("done/01-a.md", "failed/099-b.md", "todo/02-c.md"):
+            (base / rel).write_text("x\n")
+        self.assertEqual(self.runner("next-id").stdout, "100\n")
+        (base / "todo/100-paused.md.disabled").write_text("x\n")
+        self.assertEqual(self.runner("next-id").stdout, "101\n")
+        for name in ("100-d.md", "013-e.md", "note.md"):
+            (base / "todo" / name).write_text("x\n")
+        self.assertEqual([p.name for p in task_files(base / "todo")],
+                         ["02-c.md", "013-e.md", "100-d.md", "note.md"])
 
 
 class RunTests(Base):

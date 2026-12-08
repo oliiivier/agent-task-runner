@@ -23,7 +23,7 @@ Classe chaque fiche dans l'une des catégories suivantes :
 | :--- | :--- | :--- |
 | **Spécification / périmètre** | Symbole ou import introuvable, dépendance non mentionnée dans le contexte, numéros de lignes périmés (`file-outline` montre un décalage). | Complète `## Périmètre exact` (avec `file-outline`) et `## Contexte extrait du plan`, puis remets la fiche dans `todo/`. |
 | **`verify_cmd` mal ciblée** | Le code produit est valide mais `verify_cmd` échoue sur un module non touché, un linter hors périmètre ou un timeout trop court. | Corrige `verify_cmd` (ou ajuste `timeout_sec`) dans le frontmatter. |
-| **Tâche trop vaste / bug complexe** | `max_turns` ou `timeout` atteint après plusieurs essais, ou erreur persistante malgré `N2`/`N3`. | **Scinde** la fiche en 2 micro-tâches atomiques dans `.agent-tasks/todo/` (ex. `NN-slug-a.md` et `NN-slug-b.md`) et supprime l'ancienne fiche de `failed/`. |
+| **Tâche trop vaste / bug complexe** | `max_turns` ou `timeout` atteint après plusieurs essais, ou erreur persistante malgré `N2`/`N3`. | **Scinde** la fiche en 2 micro-tâches atomiques dans `.agent-tasks/todo/` (`NNN-slug-a.md` et `NNN-slug-b.md`, en gardant le numéro d'origine pour rester à la même place dans la séquence) et supprime l'ancienne fiche de `failed/`. |
 | **Outillage / édition fragile** | L'agent réécrit un fichier entier ou casse l'indentation. | Ajoute `"Bash(replace-block:*)"` / `"Bash(move-lines:*)"` à `allowed_tools` et précise les plages exactes. |
 | **Quota / environnement** | Statut `quota` ou erreur CLI sur un runner. | Ne modifie pas la fiche sauf si `fallback_runner: none` bloque ; propose `agent-runner run --avoid-runner <runner>`. |
 

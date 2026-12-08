@@ -1,6 +1,6 @@
 ---
 name: review-batch
-description: "Audit de cohérence inter-tâches d'un lot terminé avant `agent-runner merge`. Inspecte `git diff <base_branch>...<branch>` (ou génère une fiche d'audit `99-audit-*.md` avec `prefer_runner: agy` et `require_commit: false`) pour détecter code mort, doublons ou incohérences de nommage."
+description: "Audit de cohérence inter-tâches d'un lot terminé avant `agent-runner merge`. Inspecte `git diff <base_branch>...<branch>` (ou génère une fiche d'audit `NNN-audit-*.md` avec `prefer_runner: agy` et `require_commit: false`) pour détecter code mort, doublons ou incohérences de nommage."
 ---
 
 # review-batch : audit de cohérence inter-tâches avant merge
@@ -34,12 +34,12 @@ Vérifie systématiquement :
 - **Cas A — Diff lisible directement** : réalise l'audit immédiatement et classe les constats en :
   - **Bloquants** (à corriger avant `merge`),
   - **Mineurs / suggestions** (optionnels).
-  Si des corrections sont nécessaires, propose de créer une ou plusieurs micro-tâches de nettoyage dans `.agent-tasks/todo/` (même `batch`, `branch`, `base_branch`) plutôt que de modifier le code à la main sans traçabilité.
-- **Cas B — Diff très large (> 1 500 lignes) ou demande de passe autonome** : génère une fiche d'audit finale `.agent-tasks/todo/99-audit-<batch>.md` configurée pour profiter du contexte 1M+ d'`agy` sans exiger de commit si rien n'est cassé :
+  Si des corrections sont nécessaires, propose de créer une ou plusieurs micro-tâches de nettoyage dans `.agent-tasks/todo/` (même `batch`, `branch`, `base_branch`, numérotées à partir de `agent-runner next-id`) plutôt que de modifier le code à la main sans traçabilité.
+- **Cas B — Diff très large (> 1 500 lignes) ou demande de passe autonome** : génère une fiche d'audit finale `.agent-tasks/todo/NNN-audit-<batch>.md` (`NNN` = sortie de `agent-runner next-id`) configurée pour profiter du contexte 1M+ d'`agy` sans exiger de commit si rien n'est cassé :
 
 ```markdown
 ---
-id: 99-audit-<batch>
+id: NNN-audit-<batch>
 batch: <batch>
 branch: <branch>
 base_branch: <base_branch>

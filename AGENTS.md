@@ -13,7 +13,7 @@
 - Formatage et affichage console : `agent_runner/ui.py`
 - Exécution de `verify_cmd` (groupe de processus, délai) : `agent_runner/verify.py`
 - Rendu et consultation des logs : `agent_runner/logs.py` (formatage Claude/Codex et `Style` : `agent_runner/log_format.py`)
-- Commandes CLI `agent-runner <cmd>` : `agent_runner/commands/<cmd>.py` (`status`, `retry`, `clean` dans `misc.py`)
+- Commandes CLI `agent-runner <cmd>` : `agent_runner/commands/<cmd>.py` (`status`, `next-id`, `retry`, `clean` dans `misc.py`)
 - Nouveau runner : `agent_runner/adapters/` (hériter de `base.py`) + déclarer dans `ADAPTERS`
 - Point d'entrée CLI et parser d'arguments : `agent_runner/cli.py`
 

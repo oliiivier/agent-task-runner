@@ -1,6 +1,6 @@
 ---
 name: plan-tasks
-description: Découpe un chantier (plan, refactor, spécification) en micro-tâches atomiques `.agent-tasks/todo/NN-slug.md` exécutables par `agent-runner`, avec choix du runner (claude/agy), du modèle et de l'effort adaptés à chaque tâche. À utiliser quand l'utilisateur veut planifier/découper un travail pour exécution autonome par agent-runner.
+description: Découpe un chantier (plan, refactor, spécification) en micro-tâches atomiques `.agent-tasks/todo/NNN-slug.md` exécutables par `agent-runner`, avec choix du runner (claude/agy), du modèle et de l'effort adaptés à chaque tâche. À utiliser quand l'utilisateur veut planifier/découper un travail pour exécution autonome par agent-runner.
 ---
 
 # plan-tasks : génération de la file de tâches pour `agent-runner`
@@ -9,7 +9,7 @@ Tu planifies ; tu n'exécutes pas. Chaque fiche sera exécutée plus tard par un
 
 ## Règles
 
-1. **Séparation des rôles.** Ne modifie AUCUN fichier de code source. Si `.agent-tasks/` est absent, lance `agent-runner init`. Écris uniquement des fiches `.agent-tasks/todo/NN-slug.md` (numérotation à 2 chiffres, ordre = ordre d'exécution).
+1. **Séparation des rôles.** Ne modifie AUCUN fichier de code source. Si `.agent-tasks/` est absent, lance `agent-runner init`. Écris uniquement des fiches `.agent-tasks/todo/NNN-slug.md` (ordre = ordre d'exécution). **Numérotation continue par dépôt, tous lots confondus :** lance `agent-runner next-id` (il tient compte de `todo/`, `done/` et `failed/`), donne ce numéro à la première fiche puis incrémente de 1 ; ne repars jamais à `001` pour un nouveau lot. `id` = nom du fichier sans `.md`.
 2. **Tâches autonomes et minimisation du contexte.** Le corps de chaque fiche contient l'extrait EXACT du plan, les numéros de lignes, les règles applicables à cette seule étape (`## Objectif`, `## Périmètre exact (fichiers et lignes à lire uniquement)`, `## Contexte extrait du plan`). Une fiche précise évite les lectures exploratoires coûteuses et permet à un modèle léger de réussir du premier coup. Si une tâche exige de lire > 3 fichiers (`read_footprint: large`), scinde-la ou pose `prefer_runner: agy` (fenêtre 1M+).
 3. **Helpers déterministes (`file-outline`, `move-lines`, `replace-block`).**
    - Utilise `file-outline <fichier>` pendant la planification pour extraire les numéros de lignes exacts (plans Markdown, code, Terraform, Ansible) dans `## Périmètre exact` ; ajoute `"Bash(file-outline:*)"` à `allowed_tools` sur les fiches exploratoires.
@@ -123,7 +123,7 @@ Champs autorisés uniquement (voir `templates/example-task.md` et `schemas/task.
 
 ```markdown
 ---
-id: 10-extract-remotesync
+id: 010-extract-remotesync
 batch: split-reader
 branch: refactor/split-reader-screen
 base_branch: main

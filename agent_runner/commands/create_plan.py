@@ -10,7 +10,7 @@ from agent_runner.config import load_config
 from agent_runner.gitutil import dirty, git, repo_root
 from agent_runner.probe import enabled_runners, probe_runners
 from agent_runner.routing import adapter_for, level_models
-from agent_runner.task import TASKS_DIR, Fail, parse_task, read_tool_resource
+from agent_runner.task import TASKS_DIR, Fail, next_task_number, parse_task, read_tool_resource
 from agent_runner.ui import _ansi
 
 
@@ -47,7 +47,8 @@ def cmd_create_plan(args) -> int:
     model_id = adapter.resolve_model(model_name, effort, catalogs.get(runner))
 
     skill_text = read_tool_resource("skills", "plan-tasks", "SKILL.md", default="")
-    constraints = []
+    constraints = [f"- numérotation des fiches : commence à `{next_task_number(base)}` puis incrémente de 1 "
+                   "(déjà calculé, ne lance pas `agent-runner next-id`)"]
     if args.batch:
         constraints.append(f"- `batch`: `{args.batch}`")
     if args.branch:
@@ -60,7 +61,7 @@ def cmd_create_plan(args) -> int:
     prompt = (
         f"Planifie les documents suivants ({docs_list}) en micro-tâches dans `.agent-tasks/todo/` en suivant "
         f"strictement le skill `plan-tasks` ci-dessous.\n\n"
-        + ("Contraintes imposées :\n" + "\n".join(constraints) + "\n\n" if constraints else "")
+        "Contraintes imposées :\n" + "\n".join(constraints) + "\n\n"
         + "## Protocole en cas d'ambiguïté (OBLIGATOIRE)\n"
         "Si ces documents comportent des ambiguïtés bloquantes ou des choix d'architecture non tranchés "
         "qui t'empêchent de rédiger des fiches autonomes et sûres :\n"

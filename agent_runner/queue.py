@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agent_runner.gitutil import branch_exists
 from agent_runner.routing import adapter_for
-from agent_runner.task import Fail, Task, parse_task
+from agent_runner.task import Fail, Task, parse_task, task_files
 
 
 class UsageCache:
@@ -47,7 +47,7 @@ class UsageCache:
 
 
 def load_queue(tasks_dir: Path, cfg: dict, batch: str | None) -> list[Task]:
-    tasks = [parse_task(p, cfg) for p in sorted((tasks_dir / "todo").glob("*.md"))]
+    tasks = [parse_task(p, cfg) for p in task_files(tasks_dir / "todo")]
     seen: set[str] = set()
     for t in tasks:
         if t.id in seen:

@@ -44,6 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_lazy("models", "cmd_models"))
     p = sub.add_parser("status", help="avancement, taux d'escalade et coûts")
     p.set_defaults(func=_lazy("misc", "cmd_status"))
+    p = sub.add_parser("next-id", help="prochain numéro de fiche libre (todo/, done/ et failed/ confondus)")
+    p.set_defaults(func=_lazy("misc", "cmd_next_id"))
     p = sub.add_parser("report", help="détail par tentative (tokens, coût, durée, statut)")
     p.add_argument("--batch", help="filtre sur un lot")
     p.add_argument("--last", type=int, help="affiche les N dernières tentatives")

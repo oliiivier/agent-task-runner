@@ -55,7 +55,7 @@ Dans chaque dépôt projet utilisant l'outil, un dossier dédié (non suivi par 
 <projet>/
 └── .agent-tasks/                 # Ignoré par Git (.git/info/exclude par défaut)
     ├── config.toml               # Chaînes d'escalade, verify_cmd par défaut, profils d'outils
-    ├── todo/                     # Tâches en attente, triées par ordre alphanumérique
+    ├── todo/                     # Tâches en attente, triées par numéro croissant
     │   ├── 00-example.md.disabled
     │   ├── 01-extract-s3bar.md
     │   └── 02-extract-banners.md
@@ -107,7 +107,7 @@ Lorsqu'une tâche s'exécute :
    * **Exception — `verify_cmd` en échec (y compris délai dépassé) :** avant d'escalader, le runner relance **le même modèle** jusqu'à `verify_retries` fois (défaut `1`), tant que le runner applique `max_turns` (`claude`, `codex` ; jamais `agy`) et qu'il reste au moins 8 tours sur le plafond `max_turns` (le reliquat sert de plafond à la correction : le budget n'est pas remis à zéro). Sur `claude`, la session de l'agent est reprise (`--session-id` puis `--resume`) avec un message court contenant la sortie de `verify_cmd` ; sinon une nouvelle session reçoit le diff et cette sortie. Sur un délai dépassé, le prompt invite à chercher un test bloqué ou un outil à redémarrer.
 3. Si le modèle atteint le sommet de la chaîne (ou `max_model`) et échoue encore, la tâche est déclarée en échec définitif.
 
-### 4.2. Contrat du Frontmatter d'une tâche (`todo/NN-slug.md`)
+### 4.2. Contrat du Frontmatter d'une tâche (`todo/NNN-slug.md`)
 
 | Champ | Type | Obligatoire | Défaut (`config.toml` ou global) | Description |
 | :--- | :--- | :---: | :---: | :--- |
@@ -200,7 +200,7 @@ Un runner indisponible est traité comme un runner évité : ses tâches partent
 
 ### 5.1. Séquence d'exécution avec boucle d'escalade
 
-Pour chaque fichier `todo/*.md` trié par ordre lexicographique (ignorant `.disabled`, filtré optionnellement par `--batch`) :
+Pour chaque fichier `todo/*.md` trié par numéro croissant, puis par nom (ignorant `.disabled`, filtré optionnellement par `--batch`) :
 
 1. **Pré-conditions (Fail-Fast) :**
    * Vérifier que `.agent-tasks` est ignoré par Git (`git check-ignore -q .agent-tasks`).
@@ -261,6 +261,7 @@ Usage:
     --avoid-runner <runner>             Bascule d'emblée sur leur runner de repli les tâches de ce runner (répétable)
   agent-runner models [runner]          Affiche les runners disponibles, leurs capacités fonctionnelles, chaînes, profils modèles et catalogues
   agent-runner status                   Affiche l'avancement, le taux d'escalade et les coûts cumulés
+  agent-runner next-id                  Affiche le prochain numéro de fiche libre (todo/, done/ et failed/, tous lots confondus)
   agent-runner retry <id>               Déplace une tâche de failed/ vers todo/ (en retirant le rapport d'erreur)
   agent-runner retry --all             Idem pour toutes les tâches de failed/
   agent-runner merge [options]          Fusionne un ou tous (--all) les lots terminés (done/) dans leur base_branch
@@ -273,7 +274,7 @@ Usage:
 
 Le skill `plan-tasks` intègre directement les bonnes pratiques de réduction de tokens et d'escalade :
 
-1. **Séparation des rôles :** Ne modifie aucun fichier de code source lors de la planification ; initialise `.agent-tasks/` si absent et génère uniquement les fiches `.agent-tasks/todo/NN-slug.md`.
+1. **Séparation des rôles :** Ne modifie aucun fichier de code source lors de la planification ; initialise `.agent-tasks/` si absent et génère uniquement les fiches `.agent-tasks/todo/NNN-slug.md`.
 2. **Tâches autonomes (élimination des lectures redondantes) :** Chaque fiche doit contenir dans son corps **l'extrait exact du plan et les numéros de lignes / règles applicables** à cette seule étape, afin d'éviter que chaque agent ne relise l'intégralité d'un document de spécifications à chaque exécution.
 3. **Optimisation des déplacements de code :** Lorsque le projet dispose de `move-lines` (ou équivalent), l'inclure dans `allowed_tools` et instruire l'agent de déplacer les plages de lignes via cet outil plutôt que de réécrire le code deux fois.
 4. **Routage, capacités d'usage et niveau de départ par tâche :** chaque fiche reçoit un niveau (N1 à N3) déduit d'une grille (périmètre, nature du changement, force de `verify_cmd`, risque, ambiguïté) qui fixe `model`, `effort`, `max_model` et `max_turns`. Le choix du `runner`/`fallback_runner` s'appuie sur les capacités fonctionnelles et profils modèles exposés par `agent-runner models` (respect de `default_runner`, isolation `allowed_tools` et `max_turns` via `claude`, grand contexte et économie de quotas via `agy`). Le détail est dans `skills/plan-tasks/SKILL.md`.

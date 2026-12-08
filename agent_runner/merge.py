@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agent_runner.frontmatter import parse_frontmatter
 from agent_runner.gitutil import branch_exists, dirty, git
-from agent_runner.task import TASKS_DIR, Task
+from agent_runner.task import TASKS_DIR, Task, task_files
 
 
 def _extract_objective(body: str) -> str:
@@ -47,7 +47,7 @@ def merge_batch_branch(
     if not force:
         remaining = []
         for folder in ("todo", "failed"):
-            for p in sorted((tasks_dir / folder).glob("*.md")):
+            for p in task_files(tasks_dir / folder):
                 try:
                     meta, _ = parse_frontmatter(p.read_text())
                 except ValueError:
@@ -109,7 +109,7 @@ def finalize_batches(root: Path, cfg: dict, completed: list[Task]) -> int:
             continue
         remaining = []
         for folder in ("todo", "failed"):
-            for p in sorted((tasks_dir / folder).glob("*.md")):
+            for p in task_files(tasks_dir / folder):
                 try:
                     meta, _ = parse_frontmatter(p.read_text())
                 except ValueError:
