@@ -60,10 +60,14 @@ def cmd_models(args) -> int:
             print(_ansi("33", f"  motif indispo    : {status[runner]}"))
         if chain:
             print(_ansi("2", "  modèles configurés :"))
+            def level_label(i: dict) -> str:
+                return "/".join([i["level"], *i.get("also_levels", ())])
+
+            lw = max([4] + [len(level_label(i)) for i in map(adapter.get_model_info, chain) if i])
             for m in chain:
                 info = adapter.get_model_info(m)
                 if info:
-                    meta = _ansi("2", f"[{info['level']:<4} | {info['context']:<4} | {info['cost']:<4}]")
+                    meta = _ansi("2", f"[{level_label(info):<{lw}} | {info['context']:<4} | {info['cost']:<4}]")
                     desc = info.get("desc", "")
                     print(f"    * {m:<18} {meta} {desc}")
                 else:

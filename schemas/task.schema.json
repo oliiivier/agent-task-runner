@@ -17,7 +17,7 @@
     "model": {"type": "string"},
     "effort": {"enum": ["low", "medium", "high", "xhigh", "max"], "description": "Effort de raisonnement transmis au CLI (--effort) ; absent = défaut du CLI"},
     "escalate": {"type": "boolean", "default": true},
-    "allow_premium": {"type": "boolean", "default": true, "description": "false interdit l'escalade vers les modèles premium/rares (argon, neon, opus, fable)"},
+    "allow_premium": {"type": "boolean", "default": true, "description": "false interdit l'escalade vers les modèles premium/rares (carbon, neon, opus, fable)"},
     "max_model": {"type": "string"},
     "verify_cmd": {"type": "string", "default": ""},
     "require_commit": {"type": "boolean", "default": true},

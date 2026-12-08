@@ -95,22 +95,33 @@ class RoutingUnitTests(unittest.TestCase):
         self.assertEqual(runner, "agy")
         self.assertIn("bascule (claude:", reason)
 
-        # 10. argon (7j) élevé ne bloque pas agy globalement, mais filtre gemini-4-argon de la file
-        high_argon = {
+        # 10. un groupe de quota dédié élevé ne bloque pas agy globalement, mais filtre son modèle de la file
+        #     (mécanisme générique : aucun modèle agy par défaut n'a de quota dédié, on en déclare un pour le test)
+        from unittest import mock
+        from agent_runner.adapters.agy import AgyAdapter
+
+        meta = {**AgyAdapter.model_metadata,
+                "gemini-4-carbon": {**AgyAdapter.model_metadata["gemini-4-carbon"], "quota_group": "carbon"}}
+        cfg_group = json.loads(json.dumps(DEFAULTS))
+        cfg_group["routing"]["model_quota_threshold"] = {"carbon": 60.0}
+        high_group = {
             "agy": [
                 WindowQuota("session (5h)", 15.0, reset_minutes=120.0),
-                WindowQuota("argon (7j)", 85.0, reset_minutes=1440.0),
+                WindowQuota("carbon (7j)", 85.0, reset_minutes=1440.0),
             ],
             "claude": healthy["claude"],
         }
-        self.assertEqual(routing.resolve_task_routing(mk_task(level="N2"), cfg, set(), high_argon, set(), pref),
-                         ("agy", "niveau N2"))
-        self.assertEqual(
-            routing.candidate_models(mk_task(level="N2"), cfg, None, False, "agy", windows=high_argon["agy"]),
-            ["gemini-4-hydrogen"],
-        )
+        with mock.patch.object(AgyAdapter, "model_metadata", meta):
+            self.assertEqual(
+                routing.resolve_task_routing(mk_task(level="N2"), cfg_group, set(), high_group, set(), pref),
+                ("agy", "niveau N2"))
+            self.assertEqual(
+                routing.candidate_models(mk_task(level="N2"), cfg_group, None, False, "agy",
+                                         windows=high_group["agy"]),
+                ["gemini-4-hydrogen"],
+            )
 
-        # 11. allow_premium=False bride l'escalade vers les modèles premium (argon/neon/opus/fable)
+        # 11. allow_premium=False bride l'escalade vers les modèles premium (carbon/neon/opus/fable)
         self.assertEqual(
             routing.candidate_models(mk_task(level="N2", allow_premium=False), cfg, None, False, "agy"),
             ["gemini-4-hydrogen"],

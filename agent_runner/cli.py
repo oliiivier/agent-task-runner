@@ -25,6 +25,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gitignore", action="store_true", help="utilise .gitignore au lieu de .git/info/exclude")
     p.add_argument("--with-agent-rules", action="store_true", help="ajoute les consignes à CLAUDE.md / AGENTS.md")
     p.add_argument("--update-config", action="store_true", help="complète un config.toml existant avec les nouvelles sections")
+    p.add_argument("--force", action="store_true", help="avec --update-config : remet les sections gérées (escalation, exclude_models, fallback_map, routing) aux défauts ; sauvegarde config.toml.bak")
+    p.add_argument("--dry-run", action="store_true", help="avec --update-config : affiche les diffs sans et avec --force, sans écrire")
     p.set_defaults(func=_lazy("init", "cmd_init"))
     p = sub.add_parser("run", help="exécute les tâches de .agent-tasks/todo/")
     p.add_argument("--batch", help="ne traite que ce lot")

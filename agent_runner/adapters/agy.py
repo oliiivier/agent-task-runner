@@ -86,11 +86,9 @@ def parse_agy_usage(text: str) -> list[WindowQuota]:
                 windows["session"] = WindowQuota("session (5h)", used_pct, reset_str, delay, mins)
             elif "weekly" in lim:
                 windows["weekly"] = WindowQuota("semaine (7j)", used_pct, reset_str, delay, mins)
-        elif "gemini 4 argon" in grp and "weekly" in lim:
-            windows["argon"] = WindowQuota("argon (7j)", used_pct, reset_str, delay, mins)
 
     ordered: list[WindowQuota] = []
-    for k in ("session", "weekly", "argon"):
+    for k in ("session", "weekly"):
         if k in windows:
             ordered.append(windows[k])
     return ordered
@@ -170,7 +168,7 @@ class AgyAdapter(Adapter):
     name = "agy"
     executable = "agy"
     # Familles du moins cher au plus puissant ; l'effort est ajouté en suffixe (`<famille>-<effort>`).
-    default_chain = ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-argon", "gemini-4-neon"]
+    default_chain = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
     requires_result = False
     supports_allowed_tools = False
     supports_max_turns = False
@@ -178,26 +176,19 @@ class AgyAdapter(Adapter):
     recommended_usage = "lecture transverse multi-fichiers, très large contexte (1M+), audits, économie de quota"
     baseline_model = "gemini-4-neon"
     model_metadata = {
-        "gemini-3.8-flash": {
-            "level": "N1",
-            "context": "1M+",
-            "cost": "$",
-            "pricing": (0.15, 0.15, 0.0375, 0.60),
-            "desc": "rapide, économique, grand contexte, doc/audits, mécanique",
-        },
         "gemini-4-hydrogen": {
-            "level": "N2",
+            "level": "N1",
+            "also_levels": ("N2",),  # point de départ du N1 et du N2 (l'effort les distingue)
             "context": "1M+",
             "cost": "$",
             "pricing": (0.50, 0.50, 0.125, 2.00),
-            "desc": "rapide, logique locale simple à modérée",
+            "desc": "rapide, mécanique (low) à logique locale (medium), grand contexte, doc/audits",
         },
-        "gemini-4-argon": {
-            "level": "N2+",
+        "gemini-4-carbon": {
+            "level": "N2",
             "context": "1M+",
             "cost": "$$",
-            "pricing": (1.25, 1.25, 0.3125, 10.00),
-            "quota_group": "argon",
+            "pricing": (1.25, 1.25, 0.3125, 10.00),  # estimation : à corriger avec les tarifs réels
             "premium": True,
             "desc": "logique avancée, refactor transverse multi-fichiers",
         },

@@ -20,7 +20,7 @@ Python 3.11+ (bibliothèque standard uniquement) et Git.
 
 ```bash
 cd mon-projet
-agent-runner init [--gitignore] [--with-agent-rules] [--update-config]   # crée ou complète .agent-tasks/
+agent-runner init [--gitignore] [--with-agent-rules] [--update-config [--force] [--dry-run]]   # crée ou complète .agent-tasks/
 agent-runner models [runner]                            # runners disponibles, catalogues et quotas temps réel
 # générer les tâches avec le skill plan-tasks (interactif) ou en headless (un ou plusieurs documents) :
 agent-runner create-plan docs/cartographie.md docs/plan.md [--batch X] [--branch feat/x] [--base-branch main] [--runner R] [--model M] [--effort E]
@@ -44,11 +44,11 @@ agent-runner clean [--all]
 
 ### Configuration et routage
 
-- **Hiérarchie de configuration** : une configuration globale optionnelle `~/.config/agent-task-runner/config.toml` (ou `$XDG_CONFIG_HOME/agent-task-runner/config.toml`) est fusionnée avec la configuration projet `.agent-tasks/config.toml` (modèle : [`templates/config.toml`](templates/config.toml)). `agent-runner init --update-config` ajoute les nouvelles sections `[routing*]` à un `config.toml` existant sans écraser vos réglages.
+- **Hiérarchie de configuration** : une configuration globale optionnelle `~/.config/agent-task-runner/config.toml` (ou `$XDG_CONFIG_HOME/agent-task-runner/config.toml`) est fusionnée avec la configuration projet `.agent-tasks/config.toml` (modèle : [`templates/config.toml`](templates/config.toml)). `agent-runner init --update-config` ajoute les nouvelles sections `[routing*]` à un `config.toml` existant sans écraser vos réglages ; `--update-config --force` remet `[escalation]`, `[exclude_models]`, `[fallback_map.*]` et `[routing*]` aux défauts (le reste est conservé, ancien fichier sauvegardé en `config.toml.bak`, `--dry-run` affiche, sans écrire, les modifications qu'apporteraient `--update-config` seul puis `--force`).
 - **Routage par niveau et quotas** :
   - `level: N1 | N2 | N3` dans une fiche (sans `runner:` épinglé) résout automatiquement le runner via `[routing.level_runner]` (`N1`/`N2 → agy`, `N3 → claude` par défaut), le modèle de départ, le plafond et l'effort par défaut (`low`, `medium`, `high`).
   - `prefer_runner` exprime une préférence souple (autorisant la bascule automatique en cas de quota ou d'indisponibilité), contrairement à `runner` qui épingle strictement.
-  - `[routing.quota_threshold]` (défaut `80 %`), `[routing.model_quota_threshold]` (ex. `argon = 60.0` pour préserver `gemini-4-argon`) et `[routing].reset_grace_min` (relâchement si le reset est imminent et le quota `< 95 %`) pilotent la bascule automatique ; `allow_premium: false` interdit l'escalade vers les modèles premium/rares (`argon`, `neon`, `opus`, `fable`).
+  - `[routing.quota_threshold]` (défaut `80 %`), `[routing.model_quota_threshold]` (ex. `<groupe> = 60.0` pour préserver un modèle à quota hebdomadaire dédié, déclaré via `quota_group` dans l'adaptateur) et `[routing].reset_grace_min` (relâchement si le reset est imminent et le quota `< 95 %`) pilotent la bascule automatique ; `allow_premium: false` interdit l'escalade vers les modèles premium/rares (`carbon`, `neon`, `opus`, `fable`).
 - **Garde-fous et intégrations** : `permission` (`"accept"` généré par `init` et par défaut interne ; `"bypass"` dans [`templates/config.toml`](templates/config.toml)), `strict_allowed_tools`, `fallback_runner` (`none` pour interdire le repli), `[exclude_models]` (par défaut `agy = ["claude-*"]`), `[fallback_map]`, `[extra_args]` et `on_finish_cmd`.
 - **Schéma des fiches** : [`templates/example-task.md`](templates/example-task.md) et [`schemas/task.schema.json`](schemas/task.schema.json).
 

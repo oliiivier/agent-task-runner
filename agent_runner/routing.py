@@ -37,7 +37,11 @@ def level_models(level: str | None, runner: str, cfg: dict) -> tuple[str | None,
     adapter = adapter_for(runner, cfg)
     efforts = {"N1": "low", "N2": "medium", "N3": "high"}
     effort = efforts.get(level)
-    matching = [m for m in chain if (adapter.get_model_info(m) or {}).get("level", "").startswith(level)]
+    def starts_at(m: str) -> bool:
+        info = adapter.get_model_info(m) or {}
+        return info.get("level", "").startswith(level) or level in info.get("also_levels", ())
+
+    matching = [m for m in chain if starts_at(m)]
     if matching:
         start = matching[0]
         idx = chain.index(start)
@@ -52,7 +56,7 @@ def level_models(level: str | None, runner: str, cfg: dict) -> tuple[str | None,
 
 
 def model_quota_status(runner: str, model: str, windows: list | None, cfg: dict) -> tuple[bool, bool]:
-    """Retourne (skip_start, skip_all) si le modèle appartient à un groupe de quota dédié (ex. argon)."""
+    """Retourne (skip_start, skip_all) si le modèle appartient à un groupe de quota dédié (ex. un modèle à quota hebdomadaire dédié)."""
     if not windows:
         return False, False
     info = adapter_for(runner, cfg).get_model_info(model) or {}
@@ -127,7 +131,7 @@ def pick_runner(task: Task, unavailable: set[str], avoid: set[str]) -> str:
 def check_runner_quota(runner: str, windows: list | None, cfg: dict) -> tuple[bool, str]:
     """Évalue si un runner dépasse son seuil de quota.
 
-    Les fenêtres dédiées à un groupe de modèle (ex. `argon (7j)`) n'invalident pas tout le runner
+    Les fenêtres dédiées à un groupe de modèle (ex. `<groupe> (7j)`) n'invalident pas tout le runner
     tant que les fenêtres globales (session/semaine) restent disponibles.
     """
     if not windows:
