@@ -12,7 +12,7 @@ Tu diagnostiques et répares les fiches échouées avant de relancer ; tu ne mod
 1. Liste `.agent-tasks/failed/*.md`. Si le dossier est vide, indique-le et arrête.
 2. Pour chaque fiche échouée, lis :
    - Le frontmatter et le corps de `.agent-tasks/failed/<id>.md` (y compris la section `<!-- agent-runner:failure-report -->`).
-   - Les journaux associés dans `.agent-tasks/logs/<id>.try*.verify.log` (prioritaire si `verify_failed`) et les dernières lignes de `<id>.try*.log` si le statut est `error`, `timeout`, `max_turns`, `dirty` ou `no_commit`.
+   - Les journaux associés dans `.agent-tasks/logs/<id>.try*.verify.log` (prioritaire si `verify_failed`, `tail -50`) et la fin de `<id>.try*.log` si le statut est `error`, `timeout`, `max_turns`, `dirty` ou `no_commit` (`tail -80` ou `grep -n -m 20 '<motif>'`). Ne lis jamais un `.log` en entier : il contient la transcription complète de l'agent et dépasse couramment 500 Ko (règles de lecture du skill `lancer-lot`).
    - Si utile pour vérifier l'état réel des fichiers ciblés, utilise `file-outline <fichier>` plutôt que de lire des fichiers entiers.
 
 ## Étape 2 — Diagnostic de la cause racine

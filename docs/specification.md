@@ -29,7 +29,7 @@ agent-task-runner/
 │   ├── config.py, gitutil.py, ui.py, verify.py, logs.py, log_format.py
 │   └── adapters/                 # base.py (interface, chaînes d'escalade), claude.py, agy.py, codex.py (optionnel)
 ├── helpers/                      # move-lines, file-outline, replace-block (utilitaires atomiques)
-├── skills/                       # plan-tasks, review-batch, triage-failed (SKILL.md)
+├── skills/                       # plan-tasks, lancer-lot, review-batch, triage-failed (SKILL.md)
 ├── templates/                    # config.toml, example-task.md
 ├── schemas/task.schema.json      # Schéma JSON du frontmatter YAML
 ├── docs/                         # specification, cost-savings-example, ticketing-integration, plans

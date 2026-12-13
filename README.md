@@ -38,7 +38,7 @@ agent-runner clean [--all]
 ### Cycle de vie type d'un chantier
 
 1. **Planification (`create-plan` ou skill `plan-tasks`)** : produit des fiches autonomes `.agent-tasks/todo/NNN-slug.md` (frontmatter YAML + corps autonome). En mode `create-plan`, si les documents sources contiennent des ambiguïtés bloquantes, l'agent s'arrête sans créer de fiches (code retour `2`), affiche ses questions et génère un prompt prêt à exécuter en session interactive ; un garde-fou Git annule aussi toute modification involontaire hors `.agent-tasks/`.
-2. **Exécution (`run`)** : dépile les tâches par numéro croissant, gère la création/bascule de branche, l'escalade et les replis entre runners, puis affiche un bilan FinOps (même en cas d'interruption `Ctrl-C`).
+2. **Exécution (`run`)** : dépile les tâches par numéro croissant, gère la création/bascule de branche, l'escalade et les replis entre runners, puis affiche un bilan FinOps (même en cas d'interruption `Ctrl-C`). Depuis une session d'agent, le skill `lancer-lot` choisit le routage selon les fenêtres d'usage, lance le lot en arrière-plan et borne la lecture des journaux pour limiter la consommation de tokens de la session.
 3. **Reprise (`triage-failed` + `retry`)** : le skill `triage-failed` analyse `.agent-tasks/failed/` et les logs `.verify.log` pour réparer ou scinder les fiches avant `agent-runner retry`.
 4. **Audit et fusion (`review-batch` + `merge`)** : si les fiches utilisent `merge_strategy: none` (recommandé pour un lot multi-tâches), le skill `review-batch` audite le diff global du lot avant `agent-runner merge` (les stratégies `auto_ff` / `auto_no_ff` fusionnent automatiquement dès la dernière tâche réussie).
 
@@ -84,7 +84,7 @@ Les helpers (`helpers/`, stdlib Python uniquement, installés dans `~/.local/bin
 | `helpers/move-lines` | déplace une plage de lignes entre fichiers sans régénérer le code |
 | `helpers/file-outline` | carte structurelle (classes, fonctions, méthodes) et numéros de lignes exacts |
 | `helpers/replace-block` | remplacement chirurgical d'une plage de lignes (avec garde-fous `--expected-lines` / `--anchor`) |
-| `skills/` | skills `plan-tasks`, `triage-failed` et `review-batch`, communs à Claude Code, `agy` et Codex |
+| `skills/` | skills `plan-tasks`, `lancer-lot`, `triage-failed` et `review-batch`, communs à Claude Code, `agy` et Codex |
 
 ## Tests
 

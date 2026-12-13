@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installation globale : binaire zipapp ~/.local/bin/agent-runner + symlinks pour les helpers
 # (move-lines, file-outline, replace-block), les skills (~/.claude/skills, ~/.gemini/config/skills
-# et, si Codex est installé, ~/.codex/skills : plan-tasks, triage-failed, review-batch)
+# et, si Codex est installé, ~/.codex/skills : plan-tasks, lancer-lot, triage-failed, review-batch)
 # et les règles (Antigravity ~/.gemini/config/rules/file-helpers.md, Claude ~/.claude/CLAUDE.md
 # et, si Codex est installé, ~/.codex/AGENTS.md).
 # Usage : ./install.sh [--uninstall]
@@ -16,7 +16,7 @@ AGY_SKILLS_DIR="${AGY_SKILLS_DIR:-$HOME/.gemini/config/skills}"
 AGY_RULES_DIR="${AGY_RULES_DIR:-$HOME/.gemini/config/rules}"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 
-SKILLS=(plan-tasks triage-failed review-batch)
+SKILLS=(plan-tasks lancer-lot triage-failed review-batch)
 RULES=(file-helpers.md)
 LINKS=(
   "$SRC/helpers/move-lines|$BIN_DIR/move-lines"
