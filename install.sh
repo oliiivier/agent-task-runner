@@ -142,7 +142,7 @@ command -v git >/dev/null || { echo "git requis" >&2; exit 1; }
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-cp -R "$SRC/agent_runner" "$SRC/templates" "$SRC/skills" "$STAGE/"
+cp -R "$SRC/agent_runner" "$SRC/templates" "$SRC/skills" "$SRC/helpers" "$SRC/rules" "$STAGE/"
 find "$STAGE" -type d -name '__pycache__' -exec rm -rf {} +
 
 mkdir -p "$BIN_DIR"

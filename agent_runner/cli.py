@@ -6,7 +6,7 @@ import importlib
 import sys
 
 from agent_runner.adapters import ADAPTERS
-from agent_runner.task import EFFORTS, Fail
+from agent_runner.task import EFFORTS, VERSION, Fail
 from agent_runner.ui import _ansi
 
 
@@ -20,6 +20,7 @@ def _lazy(module: str, name: str):
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="agent-runner", description=__doc__.split("\n\n")[0])
+    ap.add_argument("-V", "--version", action="version", version=f"%(prog)s {VERSION}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("init", help="initialise .agent-tasks/ dans le dépôt courant")
     p.add_argument("--gitignore", action="store_true", help="utilise .gitignore au lieu de .git/info/exclude")

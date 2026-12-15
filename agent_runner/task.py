@@ -9,6 +9,8 @@ import zipfile
 from agent_runner.adapters import ADAPTERS
 from agent_runner.frontmatter import parse_frontmatter
 
+VERSION = "0.1.0"
+GITHUB_REPO = "oliiivier/agent-task-runner"
 TOOL_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -25,6 +27,30 @@ def read_tool_resource(*parts: str, default: str | None = None) -> str:
     if default is not None:
         return default
     raise FileNotFoundError(f"Ressource introuvable : {'/'.join(parts)}")
+
+
+def list_tool_resources(*parts: str) -> list[str]:
+    """Liste les chemins relatifs POSIX des ressources sous `TOOL_ROOT / parts`."""
+    path = TOOL_ROOT.joinpath(*parts)
+    if path.is_dir():
+        return sorted(
+            p.relative_to(TOOL_ROOT).as_posix()
+            for p in path.rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts
+        )
+    if TOOL_ROOT.is_file() and zipfile.is_zipfile(TOOL_ROOT):
+        prefix = "/".join(parts).strip("/")
+        if prefix:
+            prefix += "/"
+        with zipfile.ZipFile(TOOL_ROOT) as zf:
+            return sorted(
+                name
+                for name in zf.namelist()
+                if name.startswith(prefix)
+                and not name.endswith("/")
+                and "__pycache__" not in name.split("/")
+            )
+    return []
 
 TASKS_DIR = ".agent-tasks"
 FAILURE_MARKER = "<!-- agent-runner:failure-report -->"
