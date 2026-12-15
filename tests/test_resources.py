@@ -30,6 +30,8 @@ class ResourceTests(unittest.TestCase):
                             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             shutil.copytree(task_mod.TOOL_ROOT / "templates", stage / "templates")
             shutil.copytree(task_mod.TOOL_ROOT / "skills", stage / "skills")
+            shutil.copytree(task_mod.TOOL_ROOT / "helpers", stage / "helpers")
+            shutil.copytree(task_mod.TOOL_ROOT / "rules", stage / "rules")
             archive = tmp_path / "agent-runner"
             zipapp.create_archive(stage, target=archive, interpreter="/usr/bin/env python3",
                                   main="agent_runner.cli:main")
@@ -42,6 +44,8 @@ class ResourceTests(unittest.TestCase):
                 self.assertEqual(task_mod.read_tool_resource("nope", "missing.txt", default=""), "")
                 with self.assertRaises(FileNotFoundError):
                     task_mod.read_tool_resource("nope", "missing.txt")
+                self.assertIn("helpers/file-outline", task_mod.list_tool_resources("helpers"))
+                self.assertTrue(any(p.startswith("rules/") for p in task_mod.list_tool_resources("rules")))
 
             res = subprocess.run(
                 [str(archive), "--help"],
@@ -49,6 +53,21 @@ class ResourceTests(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("agent-runner", res.stdout)
+
+            ver = subprocess.run(
+                [str(archive), "--version"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(ver.returncode, 0, ver.stderr)
+            self.assertIn(task_mod.VERSION, ver.stdout)
+
+    def test_list_tool_resources_from_repo(self) -> None:
+        helpers = task_mod.list_tool_resources("helpers")
+        self.assertIn("helpers/file-outline", helpers)
+        self.assertEqual(helpers, sorted(helpers))
+        rules = task_mod.list_tool_resources("rules")
+        self.assertTrue(any(p.startswith("rules/") for p in rules))
+        self.assertEqual(task_mod.list_tool_resources("nope"), [])
 
     def test_install_sh_builds_zipapp_and_uninstalls(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

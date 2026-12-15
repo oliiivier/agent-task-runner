@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c32 # v5.4.0
+        with:
+          python-version: "3.11"
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests
+
+      - name: Verify tag matches VERSION
+        run: |
+          python3 -c '
+          import os, sys
+          from agent_runner.task import VERSION
+          tag = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          if tag != VERSION:
+              print(f"Error: tag {tag!r} != VERSION {VERSION!r}", file=sys.stderr)
+              sys.exit(1)
+          '
+
+      - name: Build and verify zipapp
+        run: |
+          STAGE="$(mktemp -d)"
+          trap 'rm -rf "$STAGE"' EXIT
+          cp -R agent_runner templates skills helpers rules "$STAGE/"
+          find "$STAGE" -type d -name '__pycache__' -exec rm -rf {} +
+          mkdir -p dist
+          python3 -m zipapp "$STAGE" -p "/usr/bin/env python3" -m "agent_runner.cli:main" -o dist/agent-runner
+          chmod +x dist/agent-runner
+          ./dist/agent-runner --version
+
+      - name: Generate SHA-256 checksum
+        run: (cd dist && sha256sum agent-runner > agent-runner.sha256)
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/agent-runner dist/agent-runner.sha256 --generate-notes

@@ -6,7 +6,7 @@ import importlib
 import sys
 
 from agent_runner.adapters import ADAPTERS
-from agent_runner.task import EFFORTS, Fail
+from agent_runner.task import EFFORTS, VERSION, Fail
 from agent_runner.ui import _ansi
 
 
@@ -20,6 +20,7 @@ def _lazy(module: str, name: str):
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="agent-runner", description=__doc__.split("\n\n")[0])
+    ap.add_argument("-V", "--version", action="version", version=f"%(prog)s {VERSION}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("init", help="initialise .agent-tasks/ dans le dépôt courant")
     p.add_argument("--gitignore", action="store_true", help="utilise .gitignore au lieu de .git/info/exclude")
@@ -88,13 +89,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model", help="force un modèle")
     p.add_argument("--effort", choices=EFFORTS, help="effort de raisonnement")
     p.set_defaults(func=_lazy("create_plan", "cmd_create_plan"))
+    p = sub.add_parser("install", help="installe (ou désinstalle) le binaire, les helpers, skills et règles")
+    p.add_argument("--uninstall", action="store_true", help="désinstalle les fichiers et blocs installés")
+    p.set_defaults(func=_lazy("install", "cmd_install"))
+    p = sub.add_parser("update", help="met à jour agent-runner depuis la dernière release GitHub")
+    p.add_argument("--check", action="store_true", help="vérifie seulement si une nouvelle version existe")
+    p.set_defaults(func=_lazy("update", "cmd_update"))
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        return args.func(args)
+        rc = args.func(args)
     except Fail as exc:
         print(_ansi("1;31", "agent-runner:", sys.stderr) + f" {exc}", file=sys.stderr)
         return 1
@@ -102,3 +109,11 @@ def main(argv: list[str] | None = None) -> int:
         print("\nagent-runner: interrompu ; relancer avec --resume pour reprendre le travail partiel.",
               file=sys.stderr)
         return 130
+    if rc == 0:
+        try:
+            from agent_runner.update import maybe_notify_update
+
+            maybe_notify_update(args.cmd)
+        except Exception:
+            pass
+    return rc

@@ -10,6 +10,28 @@ Spécifications complètes : [`docs/specification.md`](docs/specification.md).
 
 Python 3.11+ (bibliothèque standard uniquement) et Git.
 
+### Installation autonome (sans clone du dépôt)
+
+Télécharger le binaire `agent-runner` depuis [GitHub Releases](https://github.com/oluong/agent-task-runner/releases/latest) vers `~/.local/bin/agent-runner`, puis :
+
+```bash
+chmod +x ~/.local/bin/agent-runner
+agent-runner install              # déploie helpers, skills et règles
+agent-runner install --uninstall  # désinstalle les composants déployés
+```
+
+Mise à jour et version :
+
+```bash
+agent-runner --version
+agent-runner update               # met à jour vers la dernière release GitHub
+agent-runner update --check       # vérifie seulement si une mise à jour est disponible
+```
+
+Définir `AGENT_RUNNER_NO_UPDATE_CHECK=1` pour désactiver la notification automatique de mise à jour.
+
+### Installation depuis un clone local
+
 ```bash
 ./install.sh              # zipapp ~/.local/bin/agent-runner + symlinks des helpers (move-lines, file-outline, replace-block)
                           # skills dans ~/.claude/skills, ~/.gemini/config/skills (et ~/.codex/skills si Codex est présent)
