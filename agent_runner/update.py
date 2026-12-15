@@ -1,16 +1,22 @@
 """Vérification non intrusive de mise à jour via les releases GitHub."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import http.client
 import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
-from agent_runner.task import GITHUB_REPO, VERSION
+from agent_runner.task import GITHUB_REPO, VERSION, Fail
+
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def parse_version(tag: str) -> tuple[int, ...]:
@@ -115,3 +121,99 @@ def maybe_notify_update(cmd_name: str) -> None:
             f"(installée : {VERSION}) — lancez 'agent-runner update'",
             file=sys.stderr,
         )
+
+
+def verify_sha256(data: bytes, sha256_text: str, filename: str = "agent-runner") -> bool:
+    """Vérifie `data` contre une empreinte au format `sha256sum` (`<hex>  <fichier>` ou `<hex>`)."""
+    expected: str | None = None
+    for line in sha256_text.splitlines():
+        fields = line.strip().split(None, 1)
+        if not fields or not _SHA256_RE.match(fields[0]):
+            continue
+        if len(fields) == 1:
+            expected = fields[0]
+            break
+        name = fields[1].strip().lstrip("*")
+        if Path(name).name == filename:
+            expected = fields[0]
+            break
+    if expected is None:
+        return False
+    actual = hashlib.sha256(data).hexdigest()
+    return hmac.compare_digest(actual.lower(), expected.lower())
+
+
+def _download(url: str, timeout: float = 30) -> bytes:
+    """Télécharge `url` et retourne son contenu brut (lève `Fail` en cas d'erreur)."""
+    req = urllib.request.Request(url, headers={"User-Agent": f"agent-runner/{VERSION}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read()
+    except (OSError, http.client.HTTPException) as exc:
+        raise Fail(f"téléchargement impossible : {url} ({exc})") from exc
+
+
+def _default_target_bin() -> Path:
+    return Path(os.environ.get("BIN_DIR") or Path.home() / ".local/bin") / "agent-runner"
+
+
+def _replace_atomically(target_bin: Path, data: bytes) -> None:
+    """Écrit `data` dans un fichier temporaire voisin puis remplace `target_bin` atomiquement."""
+    target_bin.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=target_bin.parent, prefix=".agent-runner-", delete=False
+        ) as tmp:
+            tmp_path = tmp.name
+            tmp.write(data)
+        os.chmod(tmp_path, 0o755)
+        os.replace(tmp_path, target_bin)
+    except BaseException:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
+
+
+def perform_update(target_bin: Path | None = None, check_only: bool = False) -> int:
+    """Télécharge la dernière release, vérifie son SHA256 et remplace le binaire."""
+    target_bin = Path(target_bin) if target_bin is not None else _default_target_bin()
+    latest = fetch_latest_version(timeout=10)
+    if latest is None:
+        raise Fail(f"impossible d'interroger les releases GitHub de {GITHUB_REPO}")
+    _write_cache(cache_path(), latest)
+    if parse_version(latest) <= parse_version(VERSION):
+        print(f"agent-runner {VERSION} est déjà à jour.")
+        return 0
+    if check_only:
+        print(f"Nouvelle version disponible : {latest} (installée : {VERSION}) — lancez 'agent-runner update'.")
+        return 0
+
+    base = f"https://github.com/{GITHUB_REPO}/releases/latest/download"
+    binary = _download(f"{base}/agent-runner", timeout=30)
+    try:
+        sha_text = _download(f"{base}/agent-runner.sha256", timeout=30).decode("utf-8", "replace")
+    except Fail:
+        sha_text = ""
+    if not sha_text.strip() or not verify_sha256(binary, sha_text, "agent-runner"):
+        raise Fail("vérification SHA256 échouée — mise à jour annulée")
+
+    try:
+        _replace_atomically(target_bin, binary)
+    except OSError as exc:
+        raise Fail(f"remplacement de {target_bin} impossible : {exc}") from exc
+    _write_cache(cache_path(), latest)
+    print(f"agent-runner mis à jour : {VERSION} → {latest} ({target_bin})")
+
+    try:
+        proc = subprocess.run([str(target_bin), "install"], check=False)
+    except OSError as exc:
+        raise Fail(f"binaire mis à jour mais 'agent-runner install' a échoué : {exc}") from exc
+    if proc.returncode != 0:
+        raise Fail(
+            f"binaire mis à jour mais 'agent-runner install' a échoué (code {proc.returncode})"
+        )
+    return 0

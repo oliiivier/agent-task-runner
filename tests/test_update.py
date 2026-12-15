@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -13,6 +14,7 @@ from unittest import mock
 import urllib.error
 
 from agent_runner import cli, task, update
+from agent_runner.task import Fail
 
 
 class _FakeResponse:
@@ -155,6 +157,134 @@ class UpdateCheckTest(unittest.TestCase):
              mock.patch("agent_runner.update.maybe_notify_update") as m_notify:
             self.assertEqual(cli.main(["status"]), 1)
             m_notify.assert_not_called()
+
+
+class VerifySha256Test(unittest.TestCase):
+    def test_formats(self) -> None:
+        data = b"payload"
+        digest = hashlib.sha256(data).hexdigest()
+        self.assertTrue(update.verify_sha256(data, digest))
+        self.assertTrue(update.verify_sha256(data, f"{digest}  agent-runner\n"))
+        self.assertTrue(update.verify_sha256(data, f"{digest.upper()} *agent-runner\n"))
+        self.assertTrue(update.verify_sha256(data, f"{'0' * 64}  other\n{digest}  dist/agent-runner\n"))
+
+    def test_mismatch_or_garbage(self) -> None:
+        data = b"payload"
+        self.assertFalse(update.verify_sha256(data, "0" * 64))
+        self.assertFalse(update.verify_sha256(data, ""))
+        self.assertFalse(update.verify_sha256(data, "not-a-hash  agent-runner"))
+        digest = hashlib.sha256(data).hexdigest()
+        self.assertFalse(update.verify_sha256(data, f"{digest}  other-file"))
+
+
+class PerformUpdateTest(unittest.TestCase):
+    NEW_BIN = b"#!/usr/bin/env python3\nprint('new')\n"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.target = self.tmp / "bin" / "agent-runner"
+        self.target.parent.mkdir()
+        self.target.write_bytes(b"old-binary")
+        os.chmod(self.target, 0o644)
+        patcher = mock.patch.dict(
+            os.environ, {"XDG_CACHE_HOME": str(self.tmp / "cache")}, clear=False
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _urlopen(self, tag: str, sha_text: str | None):
+        def fake(req, timeout=None):
+            url = req.full_url if hasattr(req, "full_url") else req
+            if url.startswith("https://api.github.com/"):
+                return _FakeResponse(json.dumps({"tag_name": tag}).encode("utf-8"))
+            if url.endswith("/agent-runner.sha256"):
+                if sha_text is None:
+                    raise urllib.error.URLError("404 Not Found")
+                return _FakeResponse(sha_text.encode("utf-8"))
+            if url.endswith("/agent-runner"):
+                return _FakeResponse(self.NEW_BIN)
+            raise AssertionError(f"URL inattendue : {url}")
+
+        return fake
+
+    def _run(self, tag: str, sha_text: str | None, check_only: bool = False):
+        out = io.StringIO()
+        with mock.patch("urllib.request.urlopen", side_effect=self._urlopen(tag, sha_text)) as m_open, \
+             mock.patch("agent_runner.update.subprocess.run") as m_run, \
+             contextlib.redirect_stdout(out):
+            m_run.return_value = mock.Mock(returncode=0)
+            rc = update.perform_update(self.target, check_only=check_only)
+        return rc, out.getvalue(), m_open, m_run
+
+    def _leftover_temp_files(self) -> list[Path]:
+        return [p for p in self.target.parent.iterdir() if p != self.target]
+
+    def test_already_up_to_date(self) -> None:
+        rc, out, m_open, m_run = self._run(f"v{task.VERSION}", None)
+        self.assertEqual(rc, 0)
+        self.assertIn(f"agent-runner {task.VERSION} est déjà à jour.", out)
+        self.assertEqual(m_open.call_count, 1)
+        m_run.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), b"old-binary")
+
+    def test_check_only(self) -> None:
+        rc, out, m_open, m_run = self._run("v99.0.0", None, check_only=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("99.0.0", out)
+        self.assertEqual(m_open.call_count, 1)
+        m_run.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), b"old-binary")
+
+    def test_successful_update(self) -> None:
+        digest = hashlib.sha256(self.NEW_BIN).hexdigest()
+        with mock.patch("agent_runner.update.os.replace", wraps=os.replace) as m_replace:
+            rc, out, _m_open, m_run = self._run("v99.0.0", f"{digest}  agent-runner\n")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.target.read_bytes(), self.NEW_BIN)
+        self.assertEqual(self.target.stat().st_mode & 0o777, 0o755)
+        m_replace.assert_called_once()
+        src, dst = m_replace.call_args.args
+        self.assertEqual(Path(dst), self.target)
+        self.assertEqual(Path(src).parent, self.target.parent)
+        self.assertEqual(self._leftover_temp_files(), [])
+        m_run.assert_called_once()
+        self.assertEqual(m_run.call_args.args[0], [str(self.target), "install"])
+        cached = json.loads(update.cache_path().read_text(encoding="utf-8"))
+        self.assertEqual(cached["latest_version"], "99.0.0")
+        self.assertIn("99.0.0", out)
+
+    def test_invalid_sha256_leaves_target_untouched(self) -> None:
+        for sha_text in ("0" * 64 + "  agent-runner\n", None, ""):
+            with self.subTest(sha_text=sha_text):
+                with self.assertRaises(Fail) as ctx:
+                    self._run("v99.0.0", sha_text)
+                self.assertIn("vérification SHA256 échouée", str(ctx.exception))
+                self.assertEqual(self.target.read_bytes(), b"old-binary")
+                self.assertEqual(self.target.stat().st_mode & 0o777, 0o644)
+                self.assertEqual(self._leftover_temp_files(), [])
+
+    def test_github_unreachable_raises(self) -> None:
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("offline")):
+            with self.assertRaises(Fail):
+                update.perform_update(self.target)
+        self.assertEqual(self.target.read_bytes(), b"old-binary")
+
+    def test_replace_failure_cleans_temp_file(self) -> None:
+        digest = hashlib.sha256(self.NEW_BIN).hexdigest()
+        with mock.patch("agent_runner.update.os.replace", side_effect=OSError("boom")):
+            with self.assertRaises(Fail):
+                self._run("v99.0.0", digest)
+        self.assertEqual(self.target.read_bytes(), b"old-binary")
+        self.assertEqual(self._leftover_temp_files(), [])
+
+    def test_cli_registers_update(self) -> None:
+        args = cli.build_parser().parse_args(["update", "--check"])
+        self.assertTrue(args.check)
+        with mock.patch("agent_runner.update.perform_update", return_value=0) as m_perform:
+            self.assertEqual(args.func(args), 0)
+        m_perform.assert_called_once_with(check_only=True)
 
 
 if __name__ == "__main__":

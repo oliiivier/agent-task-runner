@@ -92,6 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("install", help="installe (ou désinstalle) le binaire, les helpers, skills et règles")
     p.add_argument("--uninstall", action="store_true", help="désinstalle les fichiers et blocs installés")
     p.set_defaults(func=_lazy("install", "cmd_install"))
+    p = sub.add_parser("update", help="met à jour agent-runner depuis la dernière release GitHub")
+    p.add_argument("--check", action="store_true", help="vérifie seulement si une nouvelle version existe")
+    p.set_defaults(func=_lazy("update", "cmd_update"))
     return ap
 
 
