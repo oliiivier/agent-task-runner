@@ -98,7 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        return args.func(args)
+        rc = args.func(args)
     except Fail as exc:
         print(_ansi("1;31", "agent-runner:", sys.stderr) + f" {exc}", file=sys.stderr)
         return 1
@@ -106,3 +106,11 @@ def main(argv: list[str] | None = None) -> int:
         print("\nagent-runner: interrompu ; relancer avec --resume pour reprendre le travail partiel.",
               file=sys.stderr)
         return 130
+    if rc == 0:
+        try:
+            from agent_runner.update import maybe_notify_update
+
+            maybe_notify_update(args.cmd)
+        except Exception:
+            pass
+    return rc
