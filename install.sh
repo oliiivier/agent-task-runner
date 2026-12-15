@@ -4,8 +4,44 @@
 # et, si Codex est installé, ~/.codex/skills : plan-tasks, lancer-lot, triage-failed, review-batch)
 # et les règles (Antigravity ~/.gemini/config/rules/file-helpers.md, Claude ~/.claude/CLAUDE.md
 # et, si Codex est installé, ~/.codex/AGENTS.md).
-# Usage : ./install.sh [--uninstall]
+# Usage : ./install.sh [--uninstall | -h | --help]
 set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage : ./install.sh [--uninstall | -h | --help]
+
+Installe globalement le binaire agent-runner (~/.local/bin/agent-runner),
+les symlinks pour les helpers, les skills (Claude, Antigravity, Codex si présent)
+et les règles associées.
+
+Options :
+  --uninstall   Supprime le binaire, les symlinks et les blocs de règles installés
+  -h, --help    Affiche cette aide et quitte
+EOF
+}
+
+MODE="install"
+case "${1:-}" in
+  "") ;;
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  --uninstall)
+    if [[ $# -gt 1 ]]; then
+      echo "Argument inattendu : $2" >&2
+      usage >&2
+      exit 2
+    fi
+    MODE="uninstall"
+    ;;
+  *)
+    echo "Option inconnue : $1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
@@ -86,7 +122,7 @@ else:
 PY
 }
 
-if [[ "${1:-}" == "--uninstall" ]]; then
+if [[ "$MODE" == "uninstall" ]]; then
   if [[ -L "$AGENT_RUNNER_BIN" || -f "$AGENT_RUNNER_BIN" ]]; then
     rm "$AGENT_RUNNER_BIN"; echo "supprimé : $AGENT_RUNNER_BIN"
   fi
