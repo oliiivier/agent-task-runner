@@ -89,6 +89,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model", help="force un modèle")
     p.add_argument("--effort", choices=EFFORTS, help="effort de raisonnement")
     p.set_defaults(func=_lazy("create_plan", "cmd_create_plan"))
+    p = sub.add_parser("install", help="installe (ou désinstalle) le binaire, les helpers, skills et règles")
+    p.add_argument("--uninstall", action="store_true", help="désinstalle les fichiers et blocs installés")
+    p.set_defaults(func=_lazy("install", "cmd_install"))
     return ap
 
 
