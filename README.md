@@ -12,9 +12,12 @@ Python 3.11+ (bibliothèque standard uniquement) et Git.
 
 ### Installation autonome (sans clone du dépôt)
 
-Télécharger le binaire `agent-runner` depuis [GitHub Releases](https://github.com/oluong/agent-task-runner/releases/latest) vers `~/.local/bin/agent-runner`, puis :
+Télécharger le binaire `agent-runner` depuis [GitHub Releases](https://github.com/oliiivier/agent-task-runner/releases/latest) vers `~/.local/bin/agent-runner`, puis déployer les composants :
 
 ```bash
+mkdir -p ~/.local/bin
+curl -fsSL -o ~/.local/bin/agent-runner \
+  https://github.com/oliiivier/agent-task-runner/releases/latest/download/agent-runner
 chmod +x ~/.local/bin/agent-runner
 agent-runner install              # déploie helpers, skills et règles
 agent-runner install --uninstall  # désinstalle les composants déployés
