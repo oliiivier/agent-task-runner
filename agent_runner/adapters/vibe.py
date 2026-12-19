@@ -60,21 +60,25 @@ class VibeAdapter(Adapter):
             "level": "N1",
             "context": "128k",
             "cost": "$",
-            "pricing": (0.10, 0.10, 0.02, 0.30),  # à ajuster avec les vrais tarifs
+            # Prix officiels Mistral (docs.mistral.ai/inference/pricing, déc. 2026) :
+            # input=$0.105/M, cached_input=$0.0125/M, output=$0.30/M
+            "pricing": (0.105, 0.105, 0.0125, 0.30),
             "desc": "tâches mécaniques, format, doc, scripts simples",
         },
         "mistral-5-0-flash": {
             "level": "N2",
             "context": "256k",
             "cost": "$$",
-            "pricing": (0.50, 0.50, 0.10, 1.50),  # à ajuster avec les vrais tarifs
+            # input=$0.21/M, cached_input=$0.025/M, output=$0.60/M
+            "pricing": (0.21, 0.21, 0.025, 0.60),
             "desc": "logique standard, nouvelles fonctions, refactor",
         },
         "mistral-large-4-0": {
             "level": "N3",
             "context": "256k",
             "cost": "$$$",
-            "pricing": (2.00, 2.00, 0.50, 6.00),  # à ajuster avec les vrais tarifs
+            # input=$0.70/M, cached_input=$0.07/M, output=$2.10/M
+            "pricing": (0.70, 0.70, 0.07, 2.10),
             "premium": True,
             "desc": "raisonnement avancé, architecture, diagnostic",
         },
