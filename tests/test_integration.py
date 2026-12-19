@@ -170,7 +170,7 @@ if out_dir:
         "outcome": "finished", "stop_reason": None, "error": None,
         "session_id": "fake-session-id",
         "usage": {"input_tokens": 100, "output_tokens": 50, "cached_input_tokens": 80},
-        "cost_usd": 0.01, "steps": 1,
+        "cost_usd": 0.0, "steps": 1,  # cost_usd=0 comme en réel (auth OIDC)
     }, open(os.path.join(out_dir, "export.json"), "w"))
 '''
 

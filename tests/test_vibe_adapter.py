@@ -251,7 +251,7 @@ class VibeFinalizeTests(unittest.TestCase):
             "error": None,
             "session_id": "abc-123",
             "usage": {"input_tokens": 100, "output_tokens": 50, "cached_input_tokens": 80},
-            "cost_usd": 0.01,
+            "cost_usd": 0.0,
             "steps": 3,
         })
         state = AttemptResult()
@@ -264,29 +264,25 @@ class VibeFinalizeTests(unittest.TestCase):
         self.assertEqual(state.tokens_in, 20)
         self.assertEqual(state.tokens_out, 50)
         self.assertEqual(state.cache_read, 80)
-        self.assertEqual(state.cost_usd, 0.01)  # coût réel conservé si > 0
+        # cost_usd reste à 0 (pattern agy/codex) : report.py estime à la volée
+        self.assertEqual(state.cost_usd, 0.0)
         self.assertEqual(state.turns, 3)  # max(2, steps=3)
         self.assertIsNotNone(state.final_json)
         self.assertEqual(state.final_json["outcome"], "finished")
 
-    def test_cost_estimated_when_zero(self):
-        """cost_usd=0 (OIDC) → coût estimé depuis les tokens et les tarifs."""
+    def test_cost_usd_passthrough(self):
+        """Si le CLI remonte un coût réel (> 0), on le conserve."""
         self._write_export({
             "outcome": "finished",
             "stop_reason": None,
             "error": None,
-            "usage": {"input_tokens": 1000, "output_tokens": 500, "cached_input_tokens": 800},
-            "cost_usd": 0.0,
+            "usage": {"input_tokens": 100, "output_tokens": 50, "cached_input_tokens": 80},
+            "cost_usd": 0.42,
             "steps": 1,
         })
         state = AttemptResult()
         self.adapter.finalize(state, [], self._req(model="mistral-5-0-flash"))
-        # tokens_in = 1000 - 800 = 200, cache_read = 800, tokens_out = 500
-        # pricing flash: (0.21, 0.21, 0.025, 0.60)
-        # coût = (200*0.21 + 800*0.025 + 500*0.60) / 1M = (42 + 20 + 300) / 1M = 362/1M
-        expected = (200 * 0.21 + 800 * 0.025 + 500 * 0.60) / 1_000_000.0
-        self.assertAlmostEqual(state.cost_usd, expected, places=10)
-        self.assertGreater(state.cost_usd, 0.0)
+        self.assertEqual(state.cost_usd, 0.42)
 
     def test_tokens_in_never_negative(self):
         """Si cached > input (cas pathologique), tokens_in ne doit pas être négatif."""
