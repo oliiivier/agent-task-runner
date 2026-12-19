@@ -14,6 +14,11 @@ Particularités par rapport aux autres adaptateurs (formats vérifiés sur vibe 
   des noms d'outils natifs Vibe. `supports_allowed_tools = False`.
 - `--model` et `--thinking` ne s'appliquent qu'aux nouvelles sessions : omis avec `--resume`.
 - Les niveaux `--thinking` dépendent du modèle : table `THINKING_MAP` de conversion.
+- `cost_usd` vaut toujours 0 dans export.json (auth OIDC, pas de facturation par token) :
+  `supports_max_budget = False` (--max-price inopérant) et le coût est estimé à partir
+  des tokens et des tarifs publics dans `finalize()`.
+- `input_tokens` dans export.json inclut les tokens cachés : `tokens_in` est calculé
+  comme `max(0, input_tokens - cached_input_tokens)`.
 """
 
 from __future__ import annotations
@@ -51,7 +56,7 @@ class VibeAdapter(Adapter):
     supports_allowed_tools = False  # syntaxe Claude (Bash(git:*)) incompatible avec --enabled-tools
     supports_resume = True
     supports_max_turns = True  # natif via --max-turns
-    supports_max_budget = True  # natif via --max-price
+    supports_max_budget = False  # cost_usd toujours 0 (auth OIDC) : --max-price inopérant
     supports_timeout = True  # surveillance runner uniquement (pas de --time-limit)
     recommended_usage = "tâches Mistral, grand contexte, rapport qualité/prix"
     baseline_model = "mistral-large-4-0"
@@ -136,8 +141,8 @@ class VibeAdapter(Adapter):
             cmd += ["--resume", req.session_id] if req.resume else ["--session-id", req.session_id]
         if req.max_turns > 0:
             cmd += ["--max-turns", str(req.max_turns)]
-        if req.max_budget_usd is not None:
-            cmd += ["--max-price", str(req.max_budget_usd)]
+        # --max-price non transmis : cost_usd vaut toujours 0 avec l'auth OIDC,
+        # donc le plafond budget côté CLI ne peut pas fonctionner.
         if req.permission_mode == "bypass":
             cmd.append("--auto-approve")
         else:
@@ -203,10 +208,22 @@ class VibeAdapter(Adapter):
             state.max_turns_hit = outcome == OUTCOME_TURN_LIMIT or stop_reason == "limit"
 
             usage = data.get("usage") or {}
-            state.tokens_in = int(usage.get("input_tokens") or 0)
-            state.cache_read = int(usage.get("cached_input_tokens") or 0)
+            # input_tokens inclut les tokens cachés : on soustrait pour obtenir
+            # les tokens d'entrée "réels" (non cachés), comme pour Claude.
+            raw_input = int(usage.get("input_tokens") or 0)
+            cached = int(usage.get("cached_input_tokens") or 0)
+            state.tokens_in = max(0, raw_input - cached)
+            state.cache_read = cached
             state.tokens_out = int(usage.get("output_tokens") or 0)
             state.cost_usd = float(data.get("cost_usd") or 0.0)
+            # cost_usd vaut toujours 0 avec l'auth OIDC : on estime le coût
+            # à partir des tokens et des tarifs publics pour le reporting.
+            if state.cost_usd == 0.0:
+                pricing = self.get_model_pricing(req.model)
+                if pricing:
+                    state.cost_usd = self.estimate_cost(
+                        pricing, state.tokens_in, 0, state.cache_read, state.tokens_out
+                    )
             state.turns = max(state.turns, int(data.get("steps") or 0))
 
             # Message d'erreur lisible pour le diagnostic.

@@ -910,7 +910,7 @@ class VibeIntegrationTests(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("allowed_tools: non", r.stdout)
         self.assertIn("max_turns: oui", r.stdout)
-        self.assertIn("max_budget: oui", r.stdout)
+        self.assertIn("max_budget: non", r.stdout)  # cost_usd=0 avec OIDC
 
 
 class ParsingRobustnessTests(unittest.TestCase):

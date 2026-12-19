@@ -89,11 +89,11 @@ class VibeBuildCommandTests(unittest.TestCase):
         idx = cmd.index("--max-turns")
         self.assertEqual(cmd[idx + 1], "10")
 
-    def test_max_budget(self):
+    def test_no_max_price(self):
+        """--max-price n'est PAS transmis : cost_usd=0 avec auth OIDC."""
         req = self._req(max_budget_usd=5.0)
         cmd = self.adapter.build_command(req)
-        idx = cmd.index("--max-price")
-        self.assertEqual(cmd[idx + 1], "5.0")
+        self.assertNotIn("--max-price", cmd)
 
     def test_permission_bypass(self):
         req = self._req(permission_mode="bypass")
@@ -256,17 +256,52 @@ class VibeFinalizeTests(unittest.TestCase):
         })
         state = AttemptResult()
         state.turns = 2  # depuis on_line
-        self.adapter.finalize(state, [], self._req())
+        self.adapter.finalize(state, [], self._req(model="mistral-5-0-flash"))
         self.assertTrue(state.has_result)
         self.assertFalse(state.is_error)
         self.assertFalse(state.max_turns_hit)
-        self.assertEqual(state.tokens_in, 100)
+        # input_tokens (100) inclut cached (80) → tokens_in = 100 - 80 = 20
+        self.assertEqual(state.tokens_in, 20)
         self.assertEqual(state.tokens_out, 50)
         self.assertEqual(state.cache_read, 80)
-        self.assertEqual(state.cost_usd, 0.01)
+        self.assertEqual(state.cost_usd, 0.01)  # coût réel conservé si > 0
         self.assertEqual(state.turns, 3)  # max(2, steps=3)
         self.assertIsNotNone(state.final_json)
         self.assertEqual(state.final_json["outcome"], "finished")
+
+    def test_cost_estimated_when_zero(self):
+        """cost_usd=0 (OIDC) → coût estimé depuis les tokens et les tarifs."""
+        self._write_export({
+            "outcome": "finished",
+            "stop_reason": None,
+            "error": None,
+            "usage": {"input_tokens": 1000, "output_tokens": 500, "cached_input_tokens": 800},
+            "cost_usd": 0.0,
+            "steps": 1,
+        })
+        state = AttemptResult()
+        self.adapter.finalize(state, [], self._req(model="mistral-5-0-flash"))
+        # tokens_in = 1000 - 800 = 200, cache_read = 800, tokens_out = 500
+        # pricing flash: (0.21, 0.21, 0.025, 0.60)
+        # coût = (200*0.21 + 800*0.025 + 500*0.60) / 1M = (42 + 20 + 300) / 1M = 362/1M
+        expected = (200 * 0.21 + 800 * 0.025 + 500 * 0.60) / 1_000_000.0
+        self.assertAlmostEqual(state.cost_usd, expected, places=10)
+        self.assertGreater(state.cost_usd, 0.0)
+
+    def test_tokens_in_never_negative(self):
+        """Si cached > input (cas pathologique), tokens_in ne doit pas être négatif."""
+        self._write_export({
+            "outcome": "finished",
+            "stop_reason": None,
+            "error": None,
+            "usage": {"input_tokens": 50, "output_tokens": 10, "cached_input_tokens": 80},
+            "cost_usd": 0.0,
+            "steps": 1,
+        })
+        state = AttemptResult()
+        self.adapter.finalize(state, [], self._req())
+        self.assertEqual(state.tokens_in, 0)  # max(0, 50-80) = 0
+        self.assertEqual(state.cache_read, 80)
 
     def test_turn_limit(self):
         self._write_export({
@@ -391,7 +426,7 @@ class VibeCapabilitiesTests(unittest.TestCase):
         self.assertFalse(adapter.supports_allowed_tools)
         self.assertTrue(adapter.supports_resume)
         self.assertTrue(adapter.supports_max_turns)
-        self.assertTrue(adapter.supports_max_budget)
+        self.assertFalse(adapter.supports_max_budget)  # cost_usd=0 avec OIDC
         self.assertTrue(adapter.supports_timeout)
         self.assertFalse(adapter.max_turns_partial)
 
