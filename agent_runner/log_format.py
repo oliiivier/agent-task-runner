@@ -176,6 +176,81 @@ def _format_claude_event(event: dict, style: Style) -> list[str] | None:
     return None
 
 
+def _format_vibe_event(event: dict, style: Style) -> list[str] | None:
+    """Formate un événement streaming Vibe (type: message/reasoning/effect)."""
+    kind = event.get("type", "")
+
+    if kind == "message":
+        role = event.get("role", "")
+        content = event.get("content") or []
+        if role == "user":
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    text = str(block.get("text") or "").strip()
+                    if text:
+                        first = " ".join(text.splitlines())
+                        if len(first) > 120:
+                            first = first[:120] + "…"
+                        return [style.dim(f"[prompt] {first}")]
+            return []
+        if role == "assistant":
+            out: list[str] = []
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    text = str(block.get("text") or "").strip()
+                    if text:
+                        out.extend(text.splitlines())
+            return out
+        return []
+
+    if kind == "reasoning":
+        text = str(event.get("text") or "").strip()
+        if text:
+            preview = _truncate_text(text, max_lines=3, max_chars=240)
+            return [style.dim("[thinking] " + " / ".join(preview))]
+        return []
+
+    if kind == "effect":
+        detail = event.get("detail") or {}
+        state = event.get("state") or {}
+        tool_name = str(detail.get("toolName") or "tool")
+        display = detail.get("display") or {}
+        input_data = detail.get("input") or {}
+        status = state.get("status", "")
+        success = display.get("success", True)
+        is_err = status == "failed" or not success
+
+        # Résumé de l'argument principal
+        arg = ""
+        if isinstance(input_data, dict):
+            for key in ("command", "filePath", "content", "query", "pattern", "url", "description"):
+                val = input_data.get(key)
+                if isinstance(val, str) and val.strip():
+                    one_line = " ".join(val.strip().splitlines())
+                    arg = (one_line[:120] + "…") if len(one_line) > 120 else one_line
+                    break
+
+        # Nom d'outil court (file_system.bash -> bash)
+        short_name = tool_name.split(".")[-1] if "." in tool_name else tool_name
+        label = style.red(f"[{short_name}:échec]") if is_err else style.yellow(style.bold(f"[{short_name}]"))
+        out = [f"{label} {arg}".strip()]
+
+        # Sortie d'erreur
+        error = state.get("error")
+        if isinstance(error, dict) and error.get("message"):
+            for ln in _truncate_text(str(error["message"]), max_lines=4, max_chars=300):
+                out.append("  " + style.red(ln))
+        elif is_err:
+            output_text = str(state.get("outputText") or "")
+            if output_text:
+                for ln in _truncate_text(output_text, max_lines=4, max_chars=300):
+                    out.append("  " + style.red(ln))
+
+        return out
+
+    return None
+
+
 def _format_codex_event(event: dict, style: Style) -> list[str] | None:
     kind = str(event.get("type") or "")
     if kind == "thread.started":

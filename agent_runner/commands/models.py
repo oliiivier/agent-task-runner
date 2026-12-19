@@ -48,7 +48,8 @@ def cmd_models(args) -> int:
             reason = adapter.last_usage_error or "nécessite un compte OAuth connecté"
             print(_ansi("2", f"  fenêtres d'usage : non disponible ({reason})"))
         tools_st = "oui" if adapter.supports_allowed_tools else "non"
-        turns_st = "oui" if adapter.supports_max_turns and runner == "claude" else ("partiel" if runner == "codex" else "non")
+        turns_st = ("partiel" if adapter.max_turns_partial
+                     else "oui" if adapter.supports_max_turns else "non")
         budget_st = "oui" if adapter.supports_max_budget else "non"
         print(_ansi("2", f"  capacités        : allowed_tools: {tools_st} | max_turns: {turns_st} | max_budget: {budget_st} | timeout: oui"))
         if adapter.recommended_usage:

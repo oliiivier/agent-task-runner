@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from agent_runner.log_format import (
-    Style, _format_claude_event, _format_codex_event, _format_tool_args, _truncate_text,
+    Style, _format_claude_event, _format_codex_event, _format_vibe_event, _format_tool_args, _truncate_text,
 )
 
 
@@ -237,6 +237,12 @@ def format_log_line(line: str, style: Style, raw: bool = False) -> list[str]:
         if lines is not None:
             return lines
     kind = str(event.get("type") or "")
+    # Vibe : type "message" (role user/assistant), "reasoning", "effect"
+    # Distinct de Claude (system/assistant/user/result) et Codex (thread.started, etc.)
+    if kind in ("message", "reasoning", "effect"):
+        lines = _format_vibe_event(event, style)
+        if lines is not None:
+            return lines
     if kind in ("system", "assistant", "user", "result"):
         lines = _format_claude_event(event, style)
         if lines is not None:

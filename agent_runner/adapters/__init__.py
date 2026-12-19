@@ -6,11 +6,13 @@ from .agy import AgyAdapter
 from .base import Adapter, AttemptResult, RunRequest
 from .claude import ClaudeAdapter
 from .codex import CodexAdapter
+from .vibe import VibeAdapter
 
 ADAPTERS: dict[str, type[Adapter]] = {
     "claude": ClaudeAdapter,
     "agy": AgyAdapter,
     "codex": CodexAdapter,  # optionnel : sans effet s'il n'est pas installé
+    "vibe": VibeAdapter,  # optionnel : sans effet s'il n'est pas installé
 }
 
 

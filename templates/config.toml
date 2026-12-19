@@ -2,7 +2,7 @@
 # Une configuration globale optionnelle peut vivre dans ~/.config/agent-task-runner/config.toml.
 main_branch = "main"
 default_runner = "claude"   # choisi par `agent-runner init` parmi les runners installés et connectés
-# runners = ["claude", "agy", "codex"]   # runners autorisés (défaut : tous) ; les autres sont traités comme indisponibles
+# runners = ["claude", "agy", "codex", "vibe"]   # runners autorisés (défaut : tous) ; les autres sont traités comme indisponibles
 auto_fallback = true   # fiche sans fallback_runner : repli sur l'autre runner (`fallback_runner: none` l'interdit)
 default_verify_cmd = ""
 default_allowed_tools = ["Bash(git:*)", "Bash(move-lines:*)", "Bash(ls:*)", "Bash(grep:*)", "Bash(wc:*)", "Bash(mkdir:*)", "Bash(cd:*)"]
@@ -21,6 +21,7 @@ strict_allowed_tools = false   # true : pas de repli auto vers un runner qui ign
 claude = ["haiku", "sonnet", "opus"]
 agy = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
 codex = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"]
+vibe = ["mistral-5-0-nano", "mistral-5-0-flash", "mistral-large-4-0"]
 
 # Modèles à ne jamais utiliser via un CLI (motifs fnmatch).
 [exclude_models]
@@ -37,12 +38,22 @@ agy = ["claude-*"]
 "gemini-4-hydrogen" = "haiku"
 "gemini-4-carbon" = "sonnet"
 "gemini-4-neon" = "opus"
+"mistral-5-0-nano" = "haiku"
+"mistral-5-0-flash" = "sonnet"
+"mistral-large-4-0" = "opus"
+
+[fallback_map.vibe]
+"haiku" = "mistral-5-0-nano"
+"sonnet" = "mistral-5-0-flash"
+"opus" = "mistral-large-4-0"
+"fable" = "mistral-large-4-0"
 
 # Arguments CLI supplémentaires par runner.
 [extra_args]
 # claude = []
 # agy = []
 # codex = []
+# vibe = []
 
 # Routage dynamique par niveau (fiches avec `level: N1|N2|N3` sans `runner` épinglé) et seuils de quota.
 [routing.level_runner]
@@ -54,6 +65,7 @@ N3 = "claude"
 claude = 80.0
 agy = 80.0
 codex = 80.0
+vibe = 80.0
 
 [routing]
 reset_grace_min = 20       # relâche le seuil si le reset est imminent (<= N min) et quota < 95%

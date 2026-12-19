@@ -37,12 +37,15 @@ DEFAULTS: dict = {
     "fallback_map": {
         "agy": {"haiku": "gemini-4-hydrogen", "sonnet": "gemini-4-carbon", "opus": "gemini-4-neon",
                 "fable": "gemini-4-neon"},
-        "claude": {"gemini-4-hydrogen": "haiku", "gemini-4-carbon": "sonnet", "gemini-4-neon": "opus"},
+        "claude": {"gemini-4-hydrogen": "haiku", "gemini-4-carbon": "sonnet", "gemini-4-neon": "opus",
+                    "mistral-5-0-nano": "haiku", "mistral-5-0-flash": "sonnet", "mistral-large-4-0": "opus"},
+        "vibe": {"haiku": "mistral-5-0-nano", "sonnet": "mistral-5-0-flash",
+                 "opus": "mistral-large-4-0", "fable": "mistral-large-4-0"},
     },
     "extra_args": {},
     "routing": {
         "level_runner": {"N1": "agy", "N2": "agy", "N3": "claude"},
-        "quota_threshold": {"claude": 80.0, "agy": 80.0, "codex": 80.0},
+        "quota_threshold": {"claude": 80.0, "agy": 80.0, "codex": 80.0, "vibe": 80.0},
         "model_quota_threshold": {},
         "reset_grace_min": 20,
         "usage_refresh_sec": 300,

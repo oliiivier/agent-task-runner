@@ -115,6 +115,65 @@ print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 4, "cached
                                                       "output_tokens": 3}}))
 '''
 
+FAKE_VIBE = r'''#!/usr/bin/env python3
+import json, os, subprocess, sys
+argv = sys.argv[1:]
+# Déconnecté par défaut (comme codex) ; connecté si FAKE_VIBE_LOGGED_IN=1
+if os.environ.get("FAKE_VIBE_LOGGED_IN") != "1":
+    print("Error: not authenticated", file=sys.stderr)
+    sys.exit(1)
+prompt = argv[argv.index("-p") + 1] if "-p" in argv else sys.stdin.read()
+model = argv[argv.index("--model") + 1] if "--model" in argv else "mistral-5-0-flash"
+out_dir = argv[argv.index("--output-dir") + 1] if "--output-dir" in argv else None
+with open(os.environ["FAKE_LOG"], "a") as fh:
+    fh.write(json.dumps({"runner": "vibe", "model": model, "prompt": prompt, "argv": argv}) + "\n")
+n = len(open(os.environ["FAKE_LOG"]).read().splitlines())
+# Quota simulé
+if model in [m for m in os.environ.get("FAKE_QUOTA_MODELS", "").split(",") if m]:
+    print(json.dumps({"type": "message", "role": "assistant", "turnId": "t-quota",
+                      "content": [{"type": "text", "text": "rate limit"}]}))
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+        json.dump({"outcome": "usage_error", "stop_reason": None,
+                   "error": {"message": "rate limit exceeded", "code": "rate_limit"},
+                   "usage": {}, "cost_usd": 0, "steps": 0},
+                  open(os.path.join(out_dir, "export.json"), "w"))
+    sys.exit(1)
+# Max-turns simulé
+if os.environ.get("FAKE_VIBE_MAX_TURNS_HIT") == "1":
+    print(json.dumps({"type": "message", "role": "user", "turnId": "t0",
+                      "content": [{"type": "text", "text": prompt}]}))
+    print(json.dumps({"type": "message", "role": "assistant", "turnId": "t1",
+                      "content": [{"type": "text", "text": "partial"}]}))
+    print("Stopped: turn_limit")
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+        json.dump({"outcome": "turn_limit", "stop_reason": "limit", "error": None,
+                   "usage": {"input_tokens": 50, "output_tokens": 20, "cached_input_tokens": 40},
+                   "cost_usd": 0.0, "steps": 1},
+                  open(os.path.join(out_dir, "export.json"), "w"))
+    sys.exit(3)
+# Émission streaming (format réel vibe 3.2.7)
+print(json.dumps({"type": "message", "role": "user", "sessionId": "s", "turnId": "t0",
+                  "content": [{"type": "text", "text": prompt}]}))
+print(json.dumps({"type": "reasoning", "sessionId": "s", "turnId": "t1", "text": "thinking"}))
+print(json.dumps({"type": "message", "role": "assistant", "sessionId": "s", "turnId": "t1",
+                  "content": [{"type": "text", "text": "done"}]}))
+# Travail + commit
+open(f"vibe-{n}.txt", "w").write(model)
+subprocess.run(["git", "add", "-A"], check=True)
+subprocess.run(["git", "commit", "-q", "-m", f"feat: vibe work {n}"], check=True)
+# export.json (format réel vibe 3.2.7)
+if out_dir:
+    os.makedirs(out_dir, exist_ok=True)
+    json.dump({
+        "outcome": "finished", "stop_reason": None, "error": None,
+        "session_id": "fake-session-id",
+        "usage": {"input_tokens": 100, "output_tokens": 50, "cached_input_tokens": 80},
+        "cost_usd": 0.01, "steps": 1,
+    }, open(os.path.join(out_dir, "export.json"), "w"))
+'''
+
 
 def task_md(id_, **kw) -> str:
     meta = {"id": id_, "branch": kw.pop("branch", "feat/x"), **kw}
@@ -140,11 +199,23 @@ class Base(unittest.TestCase):
         codex = bindir / "codex"  # déconnecté par défaut : codex indisponible, comme s'il était absent
         codex.write_text(FAKE_CODEX)
         codex.chmod(0o755)
+        # NOTE : le faux `vibe` n'est PAS ajouté ici. Comme auth_problem() retourne None
+        # (indéterminable), un binaire vibe présent dans le PATH serait considéré disponible.
+        # Les tests Vibe l'ajoutent explicitement via _add_fake_vibe().
+        self._bindir = bindir
         self.fake_log = tmp / "fake.log"
         self.fake_log.write_text("")
+        # Exclut le répertoire du vrai binaire vibe du PATH pour l'isolation des tests.
+        # (vibe est installé sur cette machine ; sans cela il serait détecté via shutil.which)
+        real_path_dirs = [
+            d for d in os.environ["PATH"].split(":")
+            if d and not (Path(d) / "vibe").exists()
+        ]
+        clean_path = ":".join(real_path_dirs)
         self.env = {
-            **{k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")},
-            "PATH": f"{bindir}:{os.environ['PATH']}",
+            **{k: v for k, v in os.environ.items()
+               if k not in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "MISTRAL_API_KEY")},
+            "PATH": f"{bindir}:{clean_path}",
             "FAKE_LOG": str(self.fake_log),
             "FAKE_CLAUDE_USAGE": "",
             "FAKE_AGY_USAGE": "",
@@ -155,6 +226,12 @@ class Base(unittest.TestCase):
         (self.repo / "README.md").write_text("hello\n")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "init")
+
+    def _add_fake_vibe(self):
+        """Ajoute le faux binaire vibe dans le PATH (pour les tests Vibe uniquement)."""
+        vibe = self._bindir / "vibe"
+        vibe.write_text(FAKE_VIBE)
+        vibe.chmod(0o755)
 
     def git(self, *a):
         return subprocess.run(["git", *a], cwd=self.repo, env=self.env, capture_output=True, text=True, check=True).stdout
@@ -714,6 +791,126 @@ class RoutingTests(Base):
         self.assertIn("03-n3.md  claude  opus -> fable", r.stdout)
         self.assertIn("[niveau N1, usage inconnu]", r.stdout)
         self.assertIn("[niveau N3, usage inconnu]", r.stdout)
+
+
+class VibeAbsentTests(Base):
+    """Tests sans le binaire vibe dans le PATH."""
+
+    def setUp(self):
+        super().setUp()
+        self.init()
+
+    def test_vibe_absent_no_impact(self):
+        """Vibe absent du PATH ne doit pas impacter les autres runners."""
+        self.add_task("01-a.md")
+        r = self.runner("run", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("vibe", r.stdout + r.stderr)
+        r = self.runner("models")
+        self.assertIn("vibe introuvable dans le PATH", r.stdout)
+
+
+class VibeIntegrationTests(Base):
+    def setUp(self):
+        super().setUp()
+        self._add_fake_vibe()
+        self.init()
+
+    def test_vibe_runner_success(self):
+        self.add_task("01-a.md", runner="vibe", model="mistral-5-0-flash")
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.listing("done"), ["01-a.md"])
+        calls = self.calls()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["runner"], "vibe")
+        self.assertEqual(calls[0]["model"], "mistral-5-0-flash")
+        # Vérifie que --output streaming et --output-dir sont passés
+        argv = calls[0]["argv"]
+        self.assertIn("--output", argv)
+        self.assertIn("streaming", argv)
+        self.assertIn("--output-dir", argv)
+        # Vérifie que --enabled-tools n'est PAS passé
+        self.assertNotIn("--enabled-tools", argv)
+        # Vérifie que --time-limit n'est PAS passé
+        self.assertNotIn("--time-limit", argv)
+        row = self.usage_rows()[0]
+        self.assertEqual(row[4], "vibe")
+        self.assertEqual(row[5], "mistral-5-0-flash")
+        self.assertEqual(row[-1], "success")
+
+    def test_vibe_effort_conversion(self):
+        """effort=medium sur flash → --thinking high."""
+        self.add_task("01-a.md", runner="vibe", model="mistral-5-0-flash", effort="medium")
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        argv = self.calls()[0]["argv"]
+        idx = argv.index("--thinking")
+        self.assertEqual(argv[idx + 1], "high")
+
+    def test_vibe_permission_bypass(self):
+        self.add_task("01-a.md", runner="vibe")
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        # Par défaut permission = "accept" → --approval-policy accept-edits
+        argv = self.calls()[0]["argv"]
+        self.assertIn("--approval-policy", argv)
+
+    def test_vibe_quota_fallback(self):
+        """Quota sur vibe → bascule sur claude via fallback_map."""
+        self.add_task("01-a.md", runner="vibe", model="mistral-5-0-flash",
+                      fallback_runner="claude")
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1", FAKE_QUOTA_MODELS="mistral-5-0-flash")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        calls = self.calls()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]["runner"], "vibe")
+        self.assertEqual(calls[1].get("runner", "claude"), "claude")
+        # fallback_map.vibe: mistral-5-0-flash → sonnet
+        self.assertEqual(calls[1]["model"], "sonnet")
+        rows = self.usage_rows()
+        self.assertEqual([row[-1] for row in rows], ["quota", "success"])
+
+    def test_vibe_max_turns(self):
+        self.add_task("01-a.md", runner="vibe", escalate=False, max_turns=1)
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1", FAKE_VIBE_MAX_TURNS_HIT="1")
+        self.assertEqual(r.returncode, 1)
+        row = self.usage_rows()[0]
+        self.assertEqual(row[-1], "max_turns")
+
+    def test_vibe_resume_no_model_flag(self):
+        """Avec --resume, --model et --thinking sont omis."""
+        self.add_task("01-a.md", runner="vibe", verify_cmd="test -f vibe-2.txt",
+                      model="mistral-5-0-flash")
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        calls = self.calls()
+        self.assertEqual(len(calls), 2)
+        # Premier appel : --model présent
+        self.assertIn("--model", calls[0]["argv"])
+        # Deuxième appel (resume) : --model absent, --resume présent
+        self.assertIn("--resume", calls[1]["argv"])
+        self.assertNotIn("--model", calls[1]["argv"])
+        self.assertNotIn("--thinking", calls[1]["argv"])
+
+    def test_vibe_models_command(self):
+        r = self.runner("models", "vibe", FAKE_VIBE_LOGGED_IN="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("[vibe]", r.stdout)
+        self.assertIn("mistral-5-0-nano", r.stdout)
+        self.assertIn("mistral-5-0-flash", r.stdout)
+        self.assertIn("mistral-large-4-0", r.stdout)
+        # Pas de catalogue exposé
+        self.assertIn("pas de catalogue exposé", r.stdout)
+        # Fenêtres d'usage non disponibles
+        self.assertIn("non exposé par le CLI", r.stdout)
+
+    def test_vibe_capabilities_displayed(self):
+        r = self.runner("models", "vibe", FAKE_VIBE_LOGGED_IN="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("allowed_tools: non", r.stdout)
+        self.assertIn("max_turns: oui", r.stdout)
+        self.assertIn("max_budget: oui", r.stdout)
 
 
 class ParsingRobustnessTests(unittest.TestCase):

@@ -27,6 +27,7 @@ class CodexAdapter(Adapter):
     requires_result = True
     supports_allowed_tools = False
     supports_max_turns = True  # approché (actions d'agent comptées)
+    max_turns_partial = True
     supports_max_budget = False
     recommended_usage = "exécution standard OpenAI, sans restriction d'outils"
     baseline_model = "gpt-6-luna"

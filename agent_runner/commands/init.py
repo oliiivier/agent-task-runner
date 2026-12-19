@@ -63,17 +63,19 @@ def models_block() -> str:
 
 
 def routing_block() -> str:
-    """Sections `[routing*]` aux valeurs par défaut."""
-    return """# Routage dynamique par niveau (fiches avec `level: N1|N2|N3` sans `runner` épinglé) et seuils de quota.
+    """Sections `[routing*]` aux valeurs par défaut (générées depuis DEFAULTS)."""
+    quota_lines = "\n".join(
+        f"{name} = {threshold}"
+        for name, threshold in DEFAULTS["routing"]["quota_threshold"].items()
+    )
+    return f"""# Routage dynamique par niveau (fiches avec `level: N1|N2|N3` sans `runner` épinglé) et seuils de quota.
 [routing.level_runner]
 N1 = "agy"
 N2 = "agy"
 N3 = "claude"
 
 [routing.quota_threshold]
-claude = 80.0
-agy = 80.0
-codex = 80.0
+{quota_lines}
 
 [routing]
 reset_grace_min = 20       # relâche le seuil si le reset est imminent (<= N min) et quota < 95%
@@ -103,9 +105,7 @@ strict_allowed_tools = false   # true : pas de repli auto vers un runner qui ign
 {models_block()}
 # Arguments CLI supplémentaires par runner.
 [extra_args]
-# claude = []
-# agy = []
-# codex = []
+{chr(10).join(f'# {name} = []' for name in ADAPTERS)}
 
 {routing_block()}"""
 
@@ -213,9 +213,11 @@ def update_config_file(cfg_path: Path, dry_run: bool = False) -> tuple[list[str]
         )
     if "quota_threshold" not in routing:
         added.append("routing.quota_threshold")
-        chunks.append(
-            "\n[routing.quota_threshold]\nclaude = 80.0\nagy = 80.0\ncodex = 80.0\n"
+        quota_lines = "\n".join(
+            f"{name} = {threshold}"
+            for name, threshold in DEFAULTS["routing"]["quota_threshold"].items()
         )
+        chunks.append(f"\n[routing.quota_threshold]\n{quota_lines}\n")
     if not any(k in routing for k in ("reset_grace_min", "usage_refresh_sec", "usage_refresh_tasks")):
         added.append("routing")
         chunks.append(

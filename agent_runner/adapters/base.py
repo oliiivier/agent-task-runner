@@ -88,6 +88,7 @@ class Adapter:
     supports_allowed_tools = False  # le CLI applique-t-il `allowed_tools` (liste blanche d'outils) ?
     supports_resume = False  # le CLI sait-il reprendre une session (`session_id` + `resume`) ?
     supports_max_turns = False  # le CLI applique-t-il ou permet-il d'appliquer max_turns ?
+    max_turns_partial = False  # max_turns est-il approché (comptage indirect) plutôt que natif ?
     supports_max_budget = False  # le CLI supporte-t-il un plafond financier max_budget_usd ?
     supports_timeout = True  # timeout surveillé par le runner
     recommended_usage = ""
