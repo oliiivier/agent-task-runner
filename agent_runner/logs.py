@@ -237,9 +237,9 @@ def format_log_line(line: str, style: Style, raw: bool = False) -> list[str]:
         if lines is not None:
             return lines
     kind = str(event.get("type") or "")
-    # Vibe : type "message" (role user/assistant), "reasoning", "effect"
+    # Vibe : type "message" (role user/assistant), "reasoning", "effect", "callback"
     # Distinct de Claude (system/assistant/user/result) et Codex (thread.started, etc.)
-    if kind in ("message", "reasoning", "effect"):
+    if kind in ("message", "reasoning", "effect", "callback"):
         lines = _format_vibe_event(event, style)
         if lines is not None:
             return lines

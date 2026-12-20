@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import atexit
+import functools
 import json
 import os
 import subprocess
@@ -134,8 +136,8 @@ if model in [m for m in os.environ.get("FAKE_QUOTA_MODELS", "").split(",") if m]
                       "content": [{"type": "text", "text": "rate limit"}]}))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
-        json.dump({"outcome": "usage_error", "stop_reason": None,
-                   "error": {"message": "rate limit exceeded", "code": "rate_limit"},
+        json.dump({"outcome": "infrastructure_failure", "stop_reason": None,
+                   "error": {"message": "rate limit exceeded", "code": "backend_error"},
                    "usage": {}, "cost_usd": 0, "steps": 0},
                   open(os.path.join(out_dir, "export.json"), "w"))
     sys.exit(1)
@@ -153,6 +155,12 @@ if os.environ.get("FAKE_VIBE_MAX_TURNS_HIT") == "1":
                    "cost_usd": 0.0, "steps": 1},
                   open(os.path.join(out_dir, "export.json"), "w"))
     sys.exit(3)
+# accept-edits : shell refusé en headless, mais fin « normale » (outcome finished, code 0)
+if os.environ.get("FAKE_VIBE_DENY") == "1" and "--auto-approve" not in argv:
+    print("Tool call denied: file_system.bash (needs approval, which a headless run cannot give)")
+    json.dump({"outcome": "finished", "stop_reason": None, "error": None, "usage": {}, "cost_usd": 0.0, "steps": 2},
+              open(os.path.join(out_dir, "export.json"), "w"))
+    sys.exit(0)
 # Émission streaming (format réel vibe 3.2.7)
 print(json.dumps({"type": "message", "role": "user", "sessionId": "s", "turnId": "t0",
                   "content": [{"type": "text", "text": prompt}]}))
@@ -173,6 +181,22 @@ if out_dir:
         "cost_usd": 0.0, "steps": 1,  # cost_usd=0 comme en réel (auth OIDC)
     }, open(os.path.join(out_dir, "export.json"), "w"))
 '''
+
+
+@functools.lru_cache(maxsize=None)
+def path_without_vibe() -> str:
+    """PATH où un éventuel vrai `vibe` est masqué, sans perdre les autres outils de son répertoire (git...)."""
+    out = []
+    for d in filter(None, os.environ["PATH"].split(os.pathsep)):
+        if (Path(d) / "vibe").exists():
+            mirror = tempfile.TemporaryDirectory(prefix="path-sans-vibe-")
+            atexit.register(mirror.cleanup)
+            for tool in Path(d).iterdir():
+                if tool.name != "vibe":
+                    (Path(mirror.name) / tool.name).symlink_to(tool)
+            d = mirror.name
+        out.append(d)
+    return os.pathsep.join(out)
 
 
 def task_md(id_, **kw) -> str:
@@ -205,17 +229,10 @@ class Base(unittest.TestCase):
         self._bindir = bindir
         self.fake_log = tmp / "fake.log"
         self.fake_log.write_text("")
-        # Exclut le répertoire du vrai binaire vibe du PATH pour l'isolation des tests.
-        # (vibe est installé sur cette machine ; sans cela il serait détecté via shutil.which)
-        real_path_dirs = [
-            d for d in os.environ["PATH"].split(":")
-            if d and not (Path(d) / "vibe").exists()
-        ]
-        clean_path = ":".join(real_path_dirs)
         self.env = {
             **{k: v for k, v in os.environ.items()
                if k not in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "MISTRAL_API_KEY")},
-            "PATH": f"{bindir}:{clean_path}",
+            "PATH": f"{bindir}:{path_without_vibe()}",
             "FAKE_LOG": str(self.fake_log),
             "FAKE_CLAUDE_USAGE": "",
             "FAKE_AGY_USAGE": "",
@@ -848,13 +865,25 @@ class VibeIntegrationTests(Base):
         idx = argv.index("--thinking")
         self.assertEqual(argv[idx + 1], "high")
 
+    def test_vibe_permission_accept_denied(self):
+        """Commande shell refusée : avertissement au lancement et pas d'escalade inutile."""
+        self.add_task("01-a.md", runner="vibe", fallback_runner="none")
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1", FAKE_VIBE_DENY="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('vibe avec permission = "accept"', r.stderr)
+        self.assertIn("vibe a refusé une commande en mode headless", r.stderr)
+        calls = self.calls()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("accept-edits", calls[0]["argv"])
+
     def test_vibe_permission_bypass(self):
+        cfg = self.repo / ".agent-tasks/config.toml"
+        cfg.write_text(cfg.read_text().replace('permission = "accept"', 'permission = "bypass"'))
         self.add_task("01-a.md", runner="vibe")
-        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1")
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1", FAKE_VIBE_DENY="1")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        # Par défaut permission = "accept" → --approval-policy accept-edits
-        argv = self.calls()[0]["argv"]
-        self.assertIn("--approval-policy", argv)
+        self.assertNotIn('vibe avec permission = "accept"', r.stderr)
+        self.assertIn("--auto-approve", self.calls()[0]["argv"])
 
     def test_vibe_quota_fallback(self):
         """Quota sur vibe → bascule sur claude via fallback_map."""

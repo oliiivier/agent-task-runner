@@ -27,7 +27,7 @@ agent-task-runner/
 │   ├── merge.py, probe.py        # Merge de lot ; détection des runners et catalogues de modèles
 │   ├── task.py, frontmatter.py   # Modèle de fiche, parsing, constantes partagées
 │   ├── config.py, gitutil.py, ui.py, verify.py, logs.py, log_format.py
-│   └── adapters/                 # base.py (interface, chaînes d'escalade), claude.py, agy.py, codex.py (optionnel)
+│   └── adapters/                 # base.py (interface, chaînes d'escalade), claude.py, agy.py, codex.py et vibe.py (optionnels)
 ├── helpers/                      # move-lines, file-outline, replace-block (utilitaires atomiques)
 ├── skills/                       # plan-tasks, lancer-lot, review-batch, triage-failed (SKILL.md)
 ├── templates/                    # config.toml, example-task.md
@@ -104,7 +104,7 @@ Lorsqu'une tâche s'exécute :
 2. Si la tentative échoue (erreur CLI, timeout, `max_turns` atteint, arbre sale ou échec de `verify_cmd`) **et** que `escalate` est activé (défaut : `true`) :
    * Le runner identifie le **modèle suivant** dans la liste ordonnée du fournisseur (jusqu'à `max_model` si spécifié).
    * Le travail partiel déjà écrit sur la branche est **conservé** (comme pour un `--resume`), et le rapport d'erreur de la tentative précédente (extrait des logs ou sortie de `verify_cmd`) est injecté en tête du prompt pour que le modèle supérieur corrige directement le blocage sans refaire le travail déjà accompli.
-   * **Exception — `verify_cmd` en échec (y compris délai dépassé) :** avant d'escalader, le runner relance **le même modèle** jusqu'à `verify_retries` fois (défaut `1`), tant que le runner applique `max_turns` (`claude`, `codex` ; jamais `agy`) et qu'il reste au moins 8 tours sur le plafond `max_turns` (le reliquat sert de plafond à la correction : le budget n'est pas remis à zéro). Sur `claude`, la session de l'agent est reprise (`--session-id` puis `--resume`) avec un message court contenant la sortie de `verify_cmd` ; sinon une nouvelle session reçoit le diff et cette sortie. Sur un délai dépassé, le prompt invite à chercher un test bloqué ou un outil à redémarrer.
+   * **Exception — `verify_cmd` en échec (y compris délai dépassé) :** avant d'escalader, le runner relance **le même modèle** jusqu'à `verify_retries` fois (défaut `1`), tant que le runner applique `max_turns` (`claude`, `codex`, `vibe` ; jamais `agy`) et qu'il reste au moins 8 tours sur le plafond `max_turns` (le reliquat sert de plafond à la correction : le budget n'est pas remis à zéro). Sur `claude` et `vibe`, la session de l'agent est reprise (`--session-id` puis `--resume`) avec un message court contenant la sortie de `verify_cmd` ; sinon une nouvelle session reçoit le diff et cette sortie. Sur un délai dépassé, le prompt invite à chercher un test bloqué ou un outil à redémarrer.
 3. Si le modèle atteint le sommet de la chaîne (ou `max_model`) et échoue encore, la tâche est déclarée en échec définitif.
 
 ### 4.2. Contrat du Frontmatter d'une tâche (`todo/NNN-slug.md`)
@@ -117,7 +117,7 @@ Lorsqu'une tâche s'exécute :
 | `base_branch` | `string` | Non | `"main"` | Branche source utilisée si `branch` doit être créée. |
 | `merge_strategy` | `enum` | Non | `"none"` | Stratégie appliquée une fois **toutes** les tâches du `batch` réussies : `none`, `auto_ff`, `auto_no_ff`. |
 | `level` | `enum` | Non | — | Niveau intrinsèque (`N1`, `N2`, `N3`) résolu dynamiquement en runner/modèle via `[routing]` et les fenêtres d'usage. |
-| `runner` | `enum` | Non | `"claude"` | Exécutable cible (`claude`, `agy`, `codex`) ; épingle le choix si renseigné explicitement. |
+| `runner` | `enum` | Non | `"claude"` | Exécutable cible (`claude`, `agy`, `codex`, `vibe`) ; épingle le choix si renseigné explicitement. |
 | `fallback_runner` | `enum` | Non | auto | Runner de repli (≠ `runner`) utilisé si le nominal atteint son quota, est indisponible (cf. §4.6) ou est évité via `--avoid-runner` (cf. §4.4). Absent : l'autre runner si `auto_fallback = true` (défaut). `none` : aucun repli. |
 | `model` | `string` | Non | *1er de la chaîne* | Modèle de départ (ex. `haiku`). |
 | `effort` | `enum` | Non | *défaut du CLI* | Effort de raisonnement transmis via `--effort` : `low`, `medium`, `high`, `xhigh`, `max`. |
@@ -183,6 +183,10 @@ Extraire `RemoteSyncBanner` depuis `ReaderScreen.kt` (lignes 1420 à 1790) vers 
 ### 4.5 bis. Runner optionnel `codex`
 
 `codex exec --json` (OpenAI Codex CLI) est pris en charge en option : absent ou non connecté, il est simplement indisponible et n'a aucun effet (il n'apparaît que dans `agent-runner models`). Chaîne par défaut `gpt-5.6-luna → gpt-5.6-terra → gpt-6-luna` (modèles exposés avec un compte ChatGPT ; à adapter dans `[escalation].codex` pour une clé API). `effort` est transmis via `-c model_reasoning_effort=…` (`low` à `max`). `permission = "accept"` passe `--sandbox workspace-write` (qui monte `.git/` en lecture seule et bloque `git commit`), tandis que `permission = "bypass"` passe `--dangerously-bypass-approvals-and-sandbox`. `allowed_tools` et le budget ne sont pas transmis ; `max_turns` est approché en comptant les actions de l'agent (commandes, modifications de fichiers, outils). Connexion vérifiée par `codex login status` (ou `CODEX_API_KEY`/`OPENAI_API_KEY`).
+
+### 4.5 ter. Runner optionnel `vibe`
+
+`vibe -p --output streaming` (Mistral Vibe) est pris en charge en option. Chaîne par défaut `mistral-5-0-nano → mistral-5-0-flash → mistral-large-4-0`. Le résultat et les métriques sont lus dans `export.json` (`--output-dir`). `effort` est converti vers les niveaux `--thinking` du modèle (Nano, Flash et GLM n'ont pas de `medium` : `high`). `max_turns` est natif ; `allowed_tools` et le budget ne sont pas transmis. `permission = "accept"` passe `--approval-policy accept-edits`, qui refuse les commandes shell en headless ; `permission = "bypass"` passe `--auto-approve`. La connexion n'est pas vérifiable : le runner est disponible dès que l'exécutable est présent.
 
 ### 4.6. Disponibilité des runners
 

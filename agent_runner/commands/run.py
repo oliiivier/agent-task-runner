@@ -122,6 +122,10 @@ def cmd_run(args) -> int:
             print(_ansi("33", 'avertissement : codex avec permission = "accept" monte .git/ en lecture seule '
                         '(--sandbox workspace-write), bloquant git commit ; utiliser '
                         'permission = "bypass" si besoin.', sys.stderr), file=sys.stderr)
+        if "vibe" in routed:
+            print(_ansi("33", 'avertissement : vibe avec permission = "accept" refuse les commandes shell '
+                        '(git commit) en mode headless ; utiliser permission = "bypass" si besoin.',
+                        sys.stderr), file=sys.stderr)
     if args.dry_run:
         print_dry_run(tasks, cfg, args, status, avoid)
         return 0

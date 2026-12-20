@@ -163,45 +163,22 @@ class VibeOnLineTests(unittest.TestCase):
         defaults.update(kw)
         return RunRequest(**defaults)
 
-    def test_counts_distinct_turn_ids(self):
-        """Plusieurs events avec le même turnId = 1 seul tour."""
-        req = self._req()
+    def test_counts_steps_not_turn_ids(self):
+        """turnId est commun à tout le prompt : les tours se distinguent par l'uuid des blocs."""
+        a, b = "c06207e2-b6be-586e-863c-783d0c4f298a", "99e0192b-19e8-5c2b-9264-24675396122b"
         state = AttemptResult()
-        lines = [
-            # Tour 1 : reasoning + message assistant + effect (même turnId)
-            json.dumps({"type": "reasoning", "turnId": "turn-1", "text": "thinking"}),
-            json.dumps({"type": "message", "role": "assistant", "turnId": "turn-1",
-                        "content": [{"type": "text", "text": "hello"}]}),
-            json.dumps({"type": "effect", "turnId": "turn-1", "detail": {"toolName": "file_system.bash"}}),
-            # Tour 2 : nouveau turnId
-            json.dumps({"type": "message", "role": "assistant", "turnId": "turn-2",
-                        "content": [{"type": "text", "text": "world"}]}),
-        ]
-        for line in lines:
-            self.adapter.on_line(line, state, req)
+        for ev in (
+            {"id": "message-f8f2dd1071224b52f7dcf07d", "type": "message", "role": "user"},
+            {"id": f"reasoning-{a}-0", "type": "reasoning", "text": "x"},
+            {"id": f"assistant-{a}", "type": "message", "role": "assistant",
+             "content": [{"type": "text", "text": "hello"}]},
+            {"id": "effect-84afa58a-3896-51e5-94e4-5225696143bb", "type": "effect"},
+            {"id": f"reasoning-{b}-0", "type": "reasoning", "text": "y"},
+        ):
+            # max_turns=1 : c'est le CLI qui applique le plafond, jamais on_line
+            self.assertFalse(self.adapter.on_line(json.dumps({**ev, "turnId": "turn-1"}), state, self._req(max_turns=1)))
         self.assertEqual(state.turns, 2)
-        self.assertEqual(state.result_text, "world")
-
-    def test_user_messages_not_counted(self):
-        req = self._req()
-        state = AttemptResult()
-        line = json.dumps({"type": "message", "role": "user", "turnId": "turn-0",
-                           "content": [{"type": "text", "text": "prompt"}]})
-        self.adapter.on_line(line, state, req)
-        self.assertEqual(state.turns, 0)
-
-    def test_max_turns_exceeded(self):
-        req = self._req(max_turns=2)
-        state = AttemptResult()
-        for i in range(3):
-            line = json.dumps({"type": "message", "role": "assistant", "turnId": f"turn-{i}",
-                               "content": [{"type": "text", "text": f"msg{i}"}]})
-            result = self.adapter.on_line(line, state, req)
-            if i < 2:
-                self.assertFalse(result)
-            else:
-                self.assertTrue(result)  # 3e tour > max_turns=2
-        self.assertEqual(state.turns, 3)
+        self.assertEqual(state.result_text, "hello")
 
     def test_non_json_lines_ignored(self):
         req = self._req()
@@ -255,7 +232,7 @@ class VibeFinalizeTests(unittest.TestCase):
             "steps": 3,
         })
         state = AttemptResult()
-        state.turns = 2  # depuis on_line
+        state.turns = 2  # depuis on_line : `steps` fait foi
         self.adapter.finalize(state, [], self._req(model="mistral-5-0-flash"))
         self.assertTrue(state.has_result)
         self.assertFalse(state.is_error)
@@ -266,7 +243,7 @@ class VibeFinalizeTests(unittest.TestCase):
         self.assertEqual(state.cache_read, 80)
         # cost_usd reste à 0 (pattern agy/codex) : report.py estime à la volée
         self.assertEqual(state.cost_usd, 0.0)
-        self.assertEqual(state.turns, 3)  # max(2, steps=3)
+        self.assertEqual(state.turns, 3)
         self.assertIsNotNone(state.final_json)
         self.assertEqual(state.final_json["outcome"], "finished")
 
@@ -339,8 +316,7 @@ class VibeFinalizeTests(unittest.TestCase):
         state.result_text = "partial"
         self.adapter.finalize(state, [], req)
         self.assertFalse(state.has_result)
-        self.assertIsNotNone(state.final_json)
-        self.assertIn("error", state.final_json)
+        self.assertIsNone(state.final_json)
         # Les données de on_line sont préservées
         self.assertEqual(state.turns, 1)
         self.assertEqual(state.result_text, "partial")
@@ -353,19 +329,56 @@ class VibeFinalizeTests(unittest.TestCase):
         self.assertFalse(Path(dir_path).exists())
         self.assertIsNone(self.adapter._tmp_dir)
 
-    def test_final_json_set_for_detect_quota(self):
-        """final_json doit être renseigné pour detect_quota (base.py)."""
-        self._write_export({
-            "outcome": "usage_error",
-            "error": {"message": "rate limit exceeded", "code": "rate_limit"},
-            "usage": {},
-            "cost_usd": 0.0,
-            "steps": 0,
-        })
-        state = AttemptResult()
-        self.adapter.finalize(state, [], self._req())
-        self.assertIsNotNone(state.final_json)
-        self.assertIn("error", state.final_json)
+    def _finalize(self, data, lines=(), agent_text="", returncode=1, **kw) -> AttemptResult:
+        self._write_export(data)
+        state = AttemptResult(returncode=returncode, result_text=agent_text)
+        self.adapter.finalize(state, list(lines), self._req(**kw))
+        state.quota_hit = self.adapter.detect_quota(state, list(lines))
+        return state
+
+    def test_agent_prose_is_not_a_quota(self):
+        """L'agent parle de quota, puis une erreur réseau survient : ce n'est pas un quota."""
+        state = self._finalize({"outcome": "infrastructure_failure",
+                                "error": {"message": "connection reset", "code": "backend_error"}},
+                               agent_text="Je modifie la gestion du quota")
+        self.assertTrue(state.is_error)
+        self.assertFalse(state.quota_hit)
+        self.assertEqual(state.result_text, "connection reset")
+
+    def test_agent_prose_is_not_a_quota_without_error(self):
+        state = self._finalize({"outcome": "terminated", "stop_reason": "interrupted", "error": None},
+                               agent_text="Je modifie la gestion du quota", returncode=3)
+        self.assertTrue(state.is_error)
+        self.assertFalse(state.quota_hit)
+
+    def test_real_quota_error(self):
+        state = self._finalize({"outcome": "infrastructure_failure",
+                                "error": {"message": "API error occurred: Status 429.", "code": "backend_error"}})
+        self.assertTrue(state.quota_hit)
+
+    def test_price_limit_is_not_turn_limit(self):
+        state = self._finalize({"outcome": "price_limit", "stop_reason": "limit", "error": None}, returncode=3)
+        self.assertFalse(state.max_turns_hit)
+        self.assertTrue(state.is_error)
+
+    def test_null_metrics(self):
+        """Modèle inconnu ou non connecté : usage, steps et cost_usd valent null."""
+        state = self._finalize({"outcome": "config_error", "usage": None, "steps": None, "cost_usd": None,
+                                "error": {"message": "Missing MISTRAL_API_KEY", "code": None}})
+        self.assertEqual((state.turns, state.tokens_in, state.cost_usd), (0, 0, 0.0))
+        self.assertTrue(state.is_error)
+
+    def test_permission_denied(self):
+        denied = "Tool call denied: file_system.bash (needs approval, which a headless run cannot give)\n"
+        done = {"outcome": "finished", "error": None}
+        self.assertTrue(self._finalize(done, [denied], returncode=0).permission_denied)
+        self.assertFalse(self._finalize(done, [denied], returncode=0, permission_mode="bypass").permission_denied)
+        quoted = json.dumps({"type": "reasoning", "text": denied})
+        self.assertFalse(self._finalize(done, [quoted], returncode=0).permission_denied)
+
+    def test_config_not_logged(self):
+        state = self._finalize({"outcome": "finished", "config": {"mcp_servers": ["secret"]}}, returncode=0)
+        self.assertNotIn("config", state.final_json)
 
 
 class VibeAuthAndModelsTests(unittest.TestCase):
@@ -407,6 +420,12 @@ class VibeThinkingMapTests(unittest.TestCase):
         adapter = VibeAdapter()
         result = adapter._convert_effort("unknown-model", "high")
         self.assertEqual(result, "high")
+
+    def test_glm_has_no_medium(self):
+        """GLM répond HTTP 400 à medium (niveaux : low, high, max)."""
+        adapter = VibeAdapter()
+        self.assertEqual(adapter._convert_effort("zai-glm-5-3", "medium"), "high")
+        self.assertEqual(adapter._convert_effort("zai-glm-5-3", "max"), "max")
 
     def test_none_effort(self):
         adapter = VibeAdapter()

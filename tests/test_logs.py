@@ -64,6 +64,23 @@ class LogFormatTests(unittest.TestCase):
         raw_line = json.dumps(events[0])
         self.assertEqual(format_log_line(raw_line, style, raw=True), [raw_line])
 
+    def test_vibe_events(self):
+        style = Style(color=False)
+
+        def effect(status, success, output="", error=None):
+            return json.dumps({"type": "effect", "detail": {"toolName": "file_system.bash", "display": {"summary": "x"},
+                                                            "input": {"command": "git commit"}},
+                               "state": {"status": status, "outputText": output, "error": error,
+                                         "display": {"success": success}}})
+
+        self.assertEqual(format_log_line(effect("completed", True), style), ["[bash] git commit"])
+        # commande sortie en erreur : status reste "completed", seul state.display.success vaut false
+        self.assertEqual(format_log_line(effect("completed", False, "fatal: ident"), style),
+                         ["[bash:échec] git commit", "  fatal: ident"])
+        denied = effect("failed", False, error={"message": "denied", "code": "tool_denied"})
+        self.assertEqual(format_log_line(denied, style), ["[bash:échec] git commit", "  denied"])
+        self.assertEqual(format_log_line(json.dumps({"type": "callback", "title": "Approve"}), style), [])
+
     def test_agy_and_codex_events(self):
         style = Style(color=True)
         agy_step = json.dumps({

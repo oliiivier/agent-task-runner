@@ -1,6 +1,6 @@
 # agent-task-runner
 
-Orchestrateur externe léger qui exécute une file de tâches de développement de manière autonome, séquentielle et reproductible via des CLI d'agents IA (`claude -p`, `agy`, `codex exec`).
+Orchestrateur externe léger qui exécute une file de tâches de développement de manière autonome, séquentielle et reproductible via des CLI d'agents IA (`claude -p`, `agy`, `codex exec`, `vibe -p`).
 
 Chaque tâche démarre au juste niveau (via le routage dynamique par palier `N1`/`N2`/`N3` et par quotas, ou sur le modèle le moins cher de la chaîne d'escalade) et n'escalade vers le modèle supérieur qu'en cas d'échec, en reprenant le travail partiel. Seul le runner valide les post-conditions (code retour, arbre propre, `HEAD` avancé, `verify_cmd`), journalise les métriques FinOps et déplace les tâches vers `done/` ou `failed/`.
 
@@ -105,7 +105,7 @@ Les helpers (`helpers/`, stdlib Python uniquement, installés dans `~/.local/bin
 | :--- | :--- |
 | `bin/agent-runner` | point d'entrée (≈ 15 lignes) |
 | `agent_runner/` | package (`cli.py`, `commands/`, `routing.py`, `execute.py`, `adapters/`, `logs.py`, …) |
-| `agent_runner/adapters/` | adaptateurs `claude` (`stream-json`, `max_turns` et `allowed_tools`), `agy`, `codex` |
+| `agent_runner/adapters/` | adaptateurs `claude` (`stream-json`, `max_turns` et `allowed_tools`), `agy`, `codex`, `vibe` |
 | `helpers/move-lines` | déplace une plage de lignes entre fichiers sans régénérer le code |
 | `helpers/file-outline` | carte structurelle (classes, fonctions, méthodes) et numéros de lignes exacts |
 | `helpers/replace-block` | remplacement chirurgical d'une plage de lignes (avec garde-fous `--expected-lines` / `--anchor`) |
@@ -127,4 +127,9 @@ Les tests (`tests/test_*.py` : intégration, routage, frontmatter, logs, ressour
 
 - `agy` : ni liste blanche d'outils (`allowed_tools`), ni `max_turns`, ni budget ne sont transmis (non exposés par `agy --help`) ; le format JSON de sortie étant non documenté, l'analyse des métriques est tolérante et le coût facturé rapporté vaut `$0.00` (compensé par une estimation API dans `report`). En mode headless (`--print`), `permission = "bypass"` (ou des règles `permissions.allow` dans `settings.json`) est requis pour autoriser les commandes shell (`git commit`, `verify_cmd`) ; en cas de refus détecté, l'escalade est stoppée immédiatement. `[escalation].agy` attend des **familles sans suffixe d'effort** : le runner compose `<famille>-<effort>` (ou l'effort disponible le plus proche) d'après `agy models`.
 - `codex` (optionnel, sans effet s'il est absent) : `codex exec --json` ; ni liste blanche d'outils ni budget, `max_turns` approché ; avec `permission = "accept"`, `--sandbox workspace-write` monte `.git/` en lecture seule et bloque `git commit` (`permission = "bypass"` requis). La chaîne par défaut (`gpt-5.6-luna -> gpt-5.6-terra -> gpt-6-luna`) cible un compte ChatGPT ; à adapter dans `[escalation].codex` pour une clé API. Après installation de Codex, relancer `./install.sh` pour installer les skills dans `~/.codex/skills`.
+- `vibe` (Mistral Vibe, optionnel, sans effet s'il est absent ; vérifié sur vibe 3.2.7) : ni liste blanche d'outils ni budget (`--max-price` sans effet constaté) ; `max_turns` natif ; coût rapporté `$0.00`, estimé par `report`.
+  - `permission = "bypass"` est requis : en `"accept"`, Vibe refuse les commandes shell (`git commit`) en headless, et l'escalade est alors stoppée.
+  - La connexion n'est pas vérifiable : un Vibe installé mais déconnecté est vu comme disponible, y compris pour le repli automatique. L'écarter avec `runners = [...]`.
+  - Dans un dossier non approuvé, Vibe ignore `AGENTS.md` et `.vibe/` : approuver le dépôt une fois en interactif, ou ajouter `vibe = ["--trust"]` dans `[extra_args]`.
+  - `install` ne déploie pas les skills pour Vibe.
 - `--with-agent-rules` écrit dans `CLAUDE.md` (créé si absent) et `AGENTS.md` s'il existe.

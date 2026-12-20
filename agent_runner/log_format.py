@@ -177,7 +177,7 @@ def _format_claude_event(event: dict, style: Style) -> list[str] | None:
 
 
 def _format_vibe_event(event: dict, style: Style) -> list[str] | None:
-    """Formate un événement streaming Vibe (type: message/reasoning/effect)."""
+    """Formate un événement streaming Vibe (message, reasoning, effect, callback)."""
     kind = event.get("type", "")
 
     if kind == "message":
@@ -214,11 +214,10 @@ def _format_vibe_event(event: dict, style: Style) -> list[str] | None:
         detail = event.get("detail") or {}
         state = event.get("state") or {}
         tool_name = str(detail.get("toolName") or "tool")
-        display = detail.get("display") or {}
+        display = state.get("display") or {}
         input_data = detail.get("input") or {}
         status = state.get("status", "")
-        success = display.get("success", True)
-        is_err = status == "failed" or not success
+        is_err = status == "failed" or display.get("success") is False
 
         # Résumé de l'argument principal
         arg = ""
@@ -247,6 +246,9 @@ def _format_vibe_event(event: dict, style: Style) -> list[str] | None:
                     out.append("  " + style.red(ln))
 
         return out
+
+    if kind == "callback":  # demande d'approbation : le refus figure déjà sur stderr et dans `effect`
+        return []
 
     return None
 

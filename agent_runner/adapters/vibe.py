@@ -1,51 +1,47 @@
 """Adaptateur pour `vibe -p` (Mistral Vibe CLI, flux `--output streaming` : JSONL).
 
-Particularités par rapport aux autres adaptateurs (formats vérifiés sur vibe 3.2.7) :
-- Pas d'événement `result` final dans le flux streaming : les métriques (tokens, coût, outcome)
-  sont lues dans `export.json` écrit via `--output-dir` dans un répertoire temporaire.
-- Événements streaming : `message` (role user/assistant), `reasoning`, `effect` (appels d'outils).
-  Tous les événements d'un même tour partagent le même `turnId`.
-- `outcome` dans export.json : `finished` (succès), `turn_limit` (max-turns atteint, exit 3),
-  `usage_error` (modèle invalide, exit 1).
-- Pas de moyen fiable de vérifier la connexion : `auth_problem()` retourne None (indéterminable).
-- Pas d'endpoint de quota/usage : `get_usage_windows()` retourne None.
-- Pas de catalogue de modèles exposé : `list_models()` retourne None.
-- `allowed_tools` (syntaxe Claude `Bash(git:*)`) n'est pas transmis : `--enabled-tools` attend
-  des noms d'outils natifs Vibe. `supports_allowed_tools = False`.
-- `--model` et `--thinking` ne s'appliquent qu'aux nouvelles sessions : omis avec `--resume`.
-- Les niveaux `--thinking` dépendent du modèle : table `THINKING_MAP` de conversion.
-- `cost_usd` vaut toujours 0 dans export.json (auth OIDC, pas de facturation par token) :
-  `supports_max_budget = False` (--max-price inopérant). Comme agy/codex, `cost_usd`
-  reste à 0 dans usage.tsv et report.py estime le coût à la volée depuis les tokens.
-- `input_tokens` dans export.json inclut les tokens cachés : `tokens_in` est calculé
-  comme `max(0, input_tokens - cached_input_tokens)`.
+Vérifié par des exécutions réelles sur vibe 3.2.7 (connexion OIDC) :
+- pas d'événement `result` final : les métriques viennent d'`export.json` (`--output-dir`), écrit à chaque
+  sortie, y compris sur SIGTERM (`outcome: terminated`) ;
+- `turnId` identifie le prompt, pas un tour d'assistant : le plafond est appliqué par `--max-turns`
+  (`outcome: turn_limit`, code 3) et les tours sont lus dans `steps` ;
+- `steps` et `usage` ne couvrent que l'exécution en cours, même avec `--resume` (pas de cumul) ;
+- `input_tokens` inclut les tokens en cache, soustraits ici pour ne pas les compter deux fois ;
+- `cost_usd` vaut 0 et `--max-price` ne coupe rien, même sur Large : budget non pris en charge, coût estimé
+  par `report` depuis les tokens ;
+- avec `accept-edits`, les commandes shell sont refusées en headless mais `outcome` reste `finished` (code 0) ;
+- un niveau `--thinking` non proposé par le modèle fait échouer l'appel (HTTP 400) ;
+- `--model` et `--thinking` ne valent que pour une nouvelle session : omis avec `--resume`.
+Le CLI n'expose ni état de connexion, ni catalogue, ni quota ; `allowed_tools` (syntaxe Claude) n'est pas transmis.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import subprocess
+import re
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from .base import Adapter, AttemptResult, RunRequest
 
-# Niveaux --thinking supportés par chaque modèle (vérifié sur vibe 3.2.7).
-# N2 utilise "medium" par défaut or Flash/Nano ne supportent pas "medium" : conversion nécessaire.
+# Conversion de l'effort générique vers les niveaux acceptés par chaque modèle.
+_LOW_HIGH_MAX = {"low": "low", "medium": "high", "high": "high", "xhigh": "max", "max": "max"}
+_LOW_MEDIUM_HIGH = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
 THINKING_MAP: dict[str, dict[str, str]] = {
-    "mistral-5-0-nano": {"low": "low", "medium": "high", "high": "high", "xhigh": "max", "max": "max"},
-    "mistral-5-0-flash": {"low": "low", "medium": "high", "high": "high", "xhigh": "max", "max": "max"},
-    "mistral-large-4-0": {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"},
-    "zai-glm-5-3": {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"},
-    "deepseek-v4-1-flash-1017": {"low": "low", "medium": "high", "high": "high", "xhigh": "max", "max": "max"},
+    "mistral-5-0-nano": _LOW_HIGH_MAX,
+    "mistral-5-0-flash": _LOW_HIGH_MAX,
+    "mistral-large-4-0": _LOW_MEDIUM_HIGH,
+    "zai-glm-5-3": _LOW_HIGH_MAX,
+    "zai-glm-5-3-flash": _LOW_HIGH_MAX,
+    "deepseek-v4-1-flash-1017": _LOW_HIGH_MAX,
 }
-DEFAULT_THINKING = "medium"
 
-# Outcomes export.json → interprétation
 OUTCOME_FINISHED = "finished"
 OUTCOME_TURN_LIMIT = "turn_limit"
-OUTCOME_USAGE_ERROR = "usage_error"
+HEADLESS_DENIED_RE = re.compile(r"needs approval, which a headless run cannot give", re.IGNORECASE)
+# Les blocs `reasoning-<uuid>-N` et `assistant-<uuid>` d'un même tour partagent le même uuid.
+_STEP_ID_RE = re.compile(r"(?:assistant|reasoning)-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
 
 
 class VibeAdapter(Adapter):
@@ -56,14 +52,14 @@ class VibeAdapter(Adapter):
     supports_allowed_tools = False  # syntaxe Claude (Bash(git:*)) incompatible avec --enabled-tools
     supports_resume = True
     supports_max_turns = True  # natif via --max-turns
-    supports_max_budget = False  # cost_usd toujours 0 (auth OIDC) : --max-price inopérant
+    supports_max_budget = False  # --max-price sans effet constaté (cost_usd à 0)
     supports_timeout = True  # surveillance runner uniquement (pas de --time-limit)
     recommended_usage = "tâches Mistral, grand contexte, rapport qualité/prix"
     baseline_model = "mistral-large-4-0"
     model_metadata = {
         "mistral-5-0-nano": {
             "level": "N1",
-            "context": "128k",
+            "context": "1M",
             "cost": "$",
             # Prix officiels Mistral (docs.mistral.ai/inference/pricing, déc. 2026) :
             # input=$0.105/M, cached_input=$0.0125/M, output=$0.30/M
@@ -72,7 +68,7 @@ class VibeAdapter(Adapter):
         },
         "mistral-5-0-flash": {
             "level": "N2",
-            "context": "256k",
+            "context": "1M",
             "cost": "$$",
             # input=$0.21/M, cached_input=$0.025/M, output=$0.60/M
             "pricing": (0.21, 0.21, 0.025, 0.60),
@@ -80,7 +76,7 @@ class VibeAdapter(Adapter):
         },
         "mistral-large-4-0": {
             "level": "N3",
-            "context": "256k",
+            "context": "1M",
             "cost": "$$$",
             # input=$0.70/M, cached_input=$0.07/M, output=$2.10/M
             "pricing": (0.70, 0.70, 0.07, 2.10),
@@ -91,7 +87,7 @@ class VibeAdapter(Adapter):
 
     def __init__(self, exclude: list[str] | None = None) -> None:
         super().__init__(exclude)
-        self._seen_turns: set[str] = set()
+        self._seen_steps: set[str] = set()
         self._tmp_dir: tempfile.TemporaryDirectory | None = None
 
     def _convert_effort(self, model: str, effort: str | None) -> str | None:
@@ -122,7 +118,7 @@ class VibeAdapter(Adapter):
         if self._tmp_dir is not None:
             self._tmp_dir.cleanup()
             self._tmp_dir = None
-        self._seen_turns = set()
+        self._seen_steps = set()
         self._tmp_dir = tempfile.TemporaryDirectory(prefix="agent-runner-vibe-")
 
         cmd = [
@@ -141,8 +137,6 @@ class VibeAdapter(Adapter):
             cmd += ["--resume", req.session_id] if req.resume else ["--session-id", req.session_id]
         if req.max_turns > 0:
             cmd += ["--max-turns", str(req.max_turns)]
-        # --max-price non transmis : cost_usd vaut toujours 0 avec l'auth OIDC,
-        # donc le plafond budget côté CLI ne peut pas fonctionner.
         if req.permission_mode == "bypass":
             cmd.append("--auto-approve")
         else:
@@ -158,78 +152,58 @@ class VibeAdapter(Adapter):
             event = json.loads(line)
         except json.JSONDecodeError:
             return False
-        kind = event.get("type", "")
-        if kind == "message":
-            role = event.get("role", "")
-            if role == "assistant":
-                turn_id = event.get("turnId", "")
-                if turn_id and turn_id not in self._seen_turns:
-                    self._seen_turns.add(turn_id)
-                    state.turns += 1
-                    # Le plafond est dépassé dès qu'un tour de plus que max_turns démarre.
-                    if state.turns > req.max_turns:
-                        return True
-                # Capture le texte du dernier message assistant.
-                content = event.get("content") or []
-                for block in content:
-                    if isinstance(block, dict) and block.get("type") == "text":
-                        state.result_text = str(block.get("text") or "")
-        return False
+        step = _STEP_ID_RE.match(str(event.get("id") or ""))
+        if step and step[1] not in self._seen_steps:  # repli si export.json manque ; sinon `steps` fait foi
+            self._seen_steps.add(step[1])
+            state.turns += 1
+        if event.get("type") == "message" and event.get("role") == "assistant":
+            for block in event.get("content") or []:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    state.result_text = str(block.get("text") or "")
+        return False  # plafond de tours appliqué par le CLI (`--max-turns`)
 
     def finalize(self, state: AttemptResult, lines: list[str], req: RunRequest) -> None:
+        if req.permission_mode != "bypass":
+            state.permission_denied = any(
+                HEADLESS_DENIED_RE.search(ln) for ln in lines if not ln.lstrip().startswith("{"))
+        data = self._read_export()
+        if data is None:
+            return  # processus tué avant l'export : base.py signale l'absence de résultat
+        state.final_json = data  # alimente detect_quota() et le .json de la tentative
+
+        outcome = data.get("outcome")
+        error = data.get("error")
+        message = error.get("message") if isinstance(error, dict) else error
+        state.has_result = outcome == OUTCOME_FINISHED
+        state.max_turns_hit = outcome == OUTCOME_TURN_LIMIT
+        state.is_error = bool(message) or outcome not in (OUTCOME_FINISHED, OUTCOME_TURN_LIMIT)
+        if message:
+            state.result_text = str(message)
+
+        usage = data.get("usage") or {}
+        cached = int(usage.get("cached_input_tokens") or 0)
+        state.tokens_in = max(0, int(usage.get("input_tokens") or 0) - cached)
+        state.cache_read = cached
+        state.tokens_out = int(usage.get("output_tokens") or 0)
+        state.cost_usd = float(data.get("cost_usd") or 0.0)
+        state.turns = int(data.get("steps") or state.turns)
+
+    def _read_export(self) -> dict | None:
+        """Lit `export.json` puis supprime le répertoire temporaire de la tentative."""
+        if self._tmp_dir is None:
+            return None
         try:
-            export_path = Path(self._tmp_dir.name) / "export.json" if self._tmp_dir else None
-            data: dict | None = None
-            if export_path and export_path.is_file():
-                try:
-                    data = json.loads(export_path.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
-                    data = None
-
-            if data is None:
-                # Pas d'export.json (process tué avant écriture) : on garde ce qu'on a pu
-                # collecter dans on_line (turns, result_text) et on laisse les compteurs à 0.
-                state.final_json = {"error": "export.json absent (process interrompu)"}
-                return
-
-            # final_json alimente detect_quota() et le fichier <task>.json (base.py).
-            state.final_json = data
-
-            outcome = data.get("outcome", "")
-            stop_reason = data.get("stop_reason")
-            error = data.get("error")
-
-            state.has_result = outcome == OUTCOME_FINISHED
-            state.is_error = (
-                outcome == OUTCOME_USAGE_ERROR
-                or (isinstance(error, dict) and error.get("message"))
-                or (isinstance(error, str) and bool(error))
-            )
-            state.max_turns_hit = outcome == OUTCOME_TURN_LIMIT or stop_reason == "limit"
-
-            usage = data.get("usage") or {}
-            # input_tokens inclut les tokens cachés : on soustrait pour obtenir
-            # les tokens d'entrée "réels" (non cachés), comme pour Claude.
-            raw_input = int(usage.get("input_tokens") or 0)
-            cached = int(usage.get("cached_input_tokens") or 0)
-            state.tokens_in = max(0, raw_input - cached)
-            state.cache_read = cached
-            state.tokens_out = int(usage.get("output_tokens") or 0)
-            # cost_usd vaut toujours 0 avec l'auth OIDC (pas de facturation par token).
-            # Comme agy/codex : on laisse cost_usd à la valeur rapportée par le CLI (0)
-            # et report.py estime le coût à la volée depuis les tokens et les tarifs.
-            # Ainsi billed_cost_usd (usage.tsv) reste distinct de actual_cost_usd (estimé).
-            state.cost_usd = float(data.get("cost_usd") or 0.0)
-            state.turns = max(state.turns, int(data.get("steps") or 0))
-
-            # Message d'erreur lisible pour le diagnostic.
-            if state.is_error and not state.result_text:
-                if isinstance(error, dict):
-                    state.result_text = str(error.get("message") or "")
-                elif isinstance(error, str):
-                    state.result_text = error
-
+            data = json.loads((Path(self._tmp_dir.name) / "export.json").read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return None
+            data.pop("config", None)  # volumineux, et peut contenir des réglages privés (serveurs MCP)
+            return data
+        except (OSError, json.JSONDecodeError):
+            return None
         finally:
-            if self._tmp_dir is not None:
-                self._tmp_dir.cleanup()
-                self._tmp_dir = None
+            self._tmp_dir.cleanup()
+            self._tmp_dir = None
+
+    def detect_quota(self, state: AttemptResult, lines: list[str]) -> bool:
+        # `result_text` peut contenir la prose de l'agent ; l'erreur du CLI est dans final_json et sur stderr.
+        return super().detect_quota(replace(state, result_text=""), lines)

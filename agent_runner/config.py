@@ -25,7 +25,7 @@ DEFAULTS: dict = {
     # Corrections sur le même modèle (session reprise si possible) après un `verify_cmd` en échec, avant escalade.
     "default_verify_retries": 1,
     "permission": "accept",  # "accept" (acceptEdits) | "bypass"
-    # true : pas de repli automatique vers un runner qui n'applique pas `allowed_tools` (agy, codex).
+    # true : pas de repli automatique vers un runner qui n'applique pas `allowed_tools` (agy, codex, vibe).
     "strict_allowed_tools": False,
     # Commande shell lancée à la fin d'un `run` (notification, webhook) ; voir run_on_finish.
     "on_finish_cmd": "",

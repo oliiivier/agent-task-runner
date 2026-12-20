@@ -1,6 +1,6 @@
 # Mesurer le gain avec `agent-runner report`
 
-`agent-runner report` (et `report --json`) compare le coût réel d'un lot exécuté par `agent-runner` à deux scénarios de référence sur le modèle N3 de chaque runner (`opus` pour `claude`, `gemini-4-neon` pour `agy`, `gpt-6-luna` pour `codex`).
+`agent-runner report` (et `report --json`) compare le coût réel d'un lot exécuté par `agent-runner` à deux scénarios de référence sur le modèle N3 de chaque runner (`opus` pour `claude`, `gemini-4-neon` pour `agy`, `gpt-6-luna` pour `codex`, `mistral-large-4-0` pour `vibe`).
 
 ## Exemple réel sur un lot mixte de 46 tâches (`claude` + `agy`)
 
@@ -42,6 +42,6 @@ Session unique N3 (modélisée, recouvrement fichiers 78 %, plafond compaction 1
    - **Effet défavorable du cumul** : à chaque tour d'une tâche, l'historique accumulé des tâches précédentes est ré-envoyé en `cache_read`, avec un **plafond de compaction réaliste à 150 000 tokens** (une session réelle compacte au lieu de croître à l'infini).
 
 ## Limites connues
-- Les tarifs `$/MTok` sont des tarifs API publics de référence définis dans `adapters/` (`claude.py`, `agy.py`, `codex.py`) ; les CLI ne les exposent pas dynamiquement.
+- Les tarifs `$/MTok` sont des tarifs API publics de référence définis dans `adapters/` (`claude.py`, `agy.py`, `codex.py`, `vibe.py`) ; les CLI ne les exposent pas dynamiquement.
 - Sur `agy`, le JSON de sortie ne détaille pas toujours le nombre de tours internes (`Tours = 1`) ni le cache ; la pénalité de cumul sur les tâches `agy` est donc sous-estimée.
 - Si `agent-runner clean --all` a supprimé `done/`, le recouvrement de fichiers vaut `0 %`.
