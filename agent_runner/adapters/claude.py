@@ -8,35 +8,9 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
 from pathlib import Path
 
-from .base import Adapter, AttemptResult, RunRequest, WindowQuota
-
-
-def format_reset_delay(resets_at: str | None) -> tuple[str, float | None]:
-    """Calcule (délai lisible, minutes restantes) avant le reset."""
-    if not resets_at:
-        return "", None
-    try:
-        clean = resets_at.replace("Z", "+00:00")
-        target = datetime.fromisoformat(clean)
-        now = datetime.now(timezone.utc)
-        diff = (target - now).total_seconds()
-        mins = max(0.0, diff / 60.0)
-        if diff <= 0:
-            return "imminent", 0.0
-        if diff < 3600:
-            return f"{int(diff // 60)}m", mins
-        if diff < 86400:
-            h = int(diff // 3600)
-            m = int((diff % 3600) // 60)
-            return f"{h}h{m:02d}m", mins
-        days = int(diff // 86400)
-        h = int((diff % 86400) // 3600)
-        return f"{days}j {h}h", mins
-    except Exception:
-        return "", None
+from .base import Adapter, AttemptResult, RunRequest, WindowQuota, format_reset_delay
 
 
 def get_claude_oauth_token() -> str | None:
@@ -82,6 +56,7 @@ def get_claude_oauth_token() -> str | None:
 class ClaudeAdapter(Adapter):
     name = "claude"
     executable = "claude"
+    install_url = "https://claude.ai/install.sh"
     default_chain = ["haiku", "sonnet", "opus", "fable"]
     requires_result = True
     supports_allowed_tools = True

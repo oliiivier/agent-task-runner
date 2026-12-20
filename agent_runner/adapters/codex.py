@@ -23,6 +23,9 @@ ACTION_ITEMS = {"command_execution", "file_change", "mcp_tool_call", "web_search
 class CodexAdapter(Adapter):
     name = "codex"
     executable = "codex"
+    install_url = "https://chatgpt.com/codex/install.sh"
+    install_shell = "sh"
+    install_yes_env = {"CODEX_NON_INTERACTIVE": "true"}
     default_chain = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"]
     requires_result = True
     supports_allowed_tools = False

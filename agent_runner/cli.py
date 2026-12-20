@@ -89,7 +89,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model", help="force un modèle")
     p.add_argument("--effort", choices=EFFORTS, help="effort de raisonnement")
     p.set_defaults(func=_lazy("create_plan", "cmd_create_plan"))
-    p = sub.add_parser("install", help="installe (ou désinstalle) le binaire, les helpers, skills et règles")
+    p = sub.add_parser("install", help="installe le binaire, les helpers, skills et règles, ou des CLI d'agents")
+    p.add_argument("agents", nargs="*", metavar="AGENT",
+                   help=f"installe ces CLI d'agents via leur script officiel, et rien d'autre ({', '.join(ADAPTERS)})")
+    p.add_argument("-y", "--yes", action="store_true", help="avec AGENT : n'attend pas de confirmation")
     p.add_argument("--uninstall", action="store_true", help="désinstalle les fichiers et blocs installés")
     p.set_defaults(func=_lazy("install", "cmd_install"))
     p = sub.add_parser("update", help="met à jour agent-runner depuis la dernière release GitHub")

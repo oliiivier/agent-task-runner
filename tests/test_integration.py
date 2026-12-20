@@ -223,8 +223,8 @@ class Base(unittest.TestCase):
         codex = bindir / "codex"  # déconnecté par défaut : codex indisponible, comme s'il était absent
         codex.write_text(FAKE_CODEX)
         codex.chmod(0o755)
-        # NOTE : le faux `vibe` n'est PAS ajouté ici. Comme auth_problem() retourne None
-        # (indéterminable), un binaire vibe présent dans le PATH serait considéré disponible.
+        # NOTE : le faux `vibe` n'est PAS ajouté ici. Sans `vibe-app-server` à côté, sa
+        # connexion est indéterminable : un binaire vibe présent dans le PATH serait considéré disponible.
         # Les tests Vibe l'ajoutent explicitement via _add_fake_vibe().
         self._bindir = bindir
         self.fake_log = tmp / "fake.log"
@@ -824,7 +824,9 @@ class VibeAbsentTests(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("vibe", r.stdout + r.stderr)
         r = self.runner("models")
-        self.assertIn("vibe introuvable dans le PATH", r.stdout)
+        self.assertNotIn("vibe", r.stdout)  # non installé : masqué
+        self.assertIn("vibe introuvable dans le PATH", self.runner("models", "vibe").stdout)
+        self.assertNotIn("vibe", self.runner("init").stdout)
 
 
 class VibeIntegrationTests(Base):
@@ -932,7 +934,7 @@ class VibeIntegrationTests(Base):
         # Pas de catalogue exposé
         self.assertIn("pas de catalogue exposé", r.stdout)
         # Fenêtres d'usage non disponibles
-        self.assertIn("non exposé par le CLI", r.stdout)
+        self.assertIn("vibe-app-server introuvable", r.stdout)
 
     def test_vibe_capabilities_displayed(self):
         r = self.runner("models", "vibe", FAKE_VIBE_LOGGED_IN="1")

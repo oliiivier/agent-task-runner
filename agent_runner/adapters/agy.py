@@ -167,6 +167,7 @@ def _first(d: dict, *keys, default=0):
 class AgyAdapter(Adapter):
     name = "agy"
     executable = "agy"
+    install_url = "https://antigravity.google/cli/install.sh"
     # Familles du moins cher au plus puissant ; l'effort est ajouté en suffixe (`<famille>-<effort>`).
     default_chain = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
     requires_result = False

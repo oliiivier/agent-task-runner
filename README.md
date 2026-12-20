@@ -23,6 +23,14 @@ agent-runner install              # déploie helpers, skills et règles
 agent-runner install --uninstall  # désinstalle les composants déployés
 ```
 
+Installer des CLI d'agents avec le script officiel de leur éditeur (`claude`, `agy`, `codex`, `vibe`) :
+
+```bash
+agent-runner install vibe agy     # confirmation demandée ; --yes pour l'éviter
+```
+
+Cette forme n'installe que les agents nommés et ignore ceux déjà présents. Il reste à lancer chaque CLI une fois pour s'y connecter. Après Codex, relancer `agent-runner install` (ou `./install.sh`) pour y déployer les skills.
+
 Mise à jour et version :
 
 ```bash
@@ -46,7 +54,7 @@ Définir `AGENT_RUNNER_NO_UPDATE_CHECK=1` pour désactiver la notification autom
 ```bash
 cd mon-projet
 agent-runner init [--gitignore] [--with-agent-rules] [--update-config [--force] [--dry-run]]   # crée ou complète .agent-tasks/
-agent-runner models [runner]                            # runners disponibles, catalogues et quotas temps réel
+agent-runner models [runner]                            # runners installés, catalogues et quotas temps réel (un CLI non installé est masqué, sauf s'il est nommé)
 # générer les tâches avec le skill plan-tasks (interactif) ou en headless (un ou plusieurs documents) :
 agent-runner create-plan docs/cartographie.md docs/plan.md [--batch X] [--branch feat/x] [--base-branch main] [--runner R] [--model M] [--effort E]
 agent-runner run --dry-run                              # plan de routage, modèles résolus et chaînes d'escalade
@@ -129,7 +137,7 @@ Les tests (`tests/test_*.py` : intégration, routage, frontmatter, logs, ressour
 - `codex` (optionnel, sans effet s'il est absent) : `codex exec --json` ; ni liste blanche d'outils ni budget, `max_turns` approché ; avec `permission = "accept"`, `--sandbox workspace-write` monte `.git/` en lecture seule et bloque `git commit` (`permission = "bypass"` requis). La chaîne par défaut (`gpt-5.6-luna -> gpt-5.6-terra -> gpt-6-luna`) cible un compte ChatGPT ; à adapter dans `[escalation].codex` pour une clé API. Après installation de Codex, relancer `./install.sh` pour installer les skills dans `~/.codex/skills`.
 - `vibe` (Mistral Vibe, optionnel, sans effet s'il est absent ; vérifié sur vibe 3.2.7) : ni liste blanche d'outils ni budget (`--max-price` sans effet constaté) ; `max_turns` natif ; coût rapporté `$0.00`, estimé par `report`.
   - `permission = "bypass"` est requis : en `"accept"`, Vibe refuse les commandes shell (`git commit`) en headless, et l'escalade est alors stoppée.
-  - La connexion n'est pas vérifiable : un Vibe installé mais déconnecté est vu comme disponible, y compris pour le repli automatique. L'écarter avec `runners = [...]`.
+  - Connexion et usage mensuel du forfait sont lus via `vibe-app-server` (protocole interne, ~4,5 s, sans appel au modèle). S'il ne répond pas comme prévu, l'usage est « non disponible » et Vibe est présumé connecté. Chaque lecture laisse un petit fichier dans `~/.vibe/logs/session/plugins/data/`.
   - Dans un dossier non approuvé, Vibe ignore `AGENTS.md` et `.vibe/` : approuver le dépôt une fois en interactif, ou ajouter `vibe = ["--trust"]` dans `[extra_args]`.
   - `install` ne déploie pas les skills pour Vibe.
 - `--with-agent-rules` écrit dans `CLAUDE.md` (créé si absent) et `AGENTS.md` s'il existe.

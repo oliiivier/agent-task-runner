@@ -9,7 +9,7 @@ Les agents lancés par `agent-runner` consomment le quota de leur propre runner,
 
 ## Étape 1 — Choisir le routage sans lire les fiches en entier
 
-1. `agent-runner models 2>&1 | grep -i 'fenêtre'` : une ligne par runner (session 5 h, semaine 7 j).
+1. `agent-runner models 2>&1 | grep -i 'fenêtre'` : une ligne par runner (session 5 h, semaine 7 j, ou mois pour `vibe`).
 2. Si un runner dépasse ~75 % sur l'une des fenêtres, ajoute `--avoid-runner <runner>` au lancement plutôt que de modifier les fiches. Modifier `prefer_runner` dans les fiches ne se justifie que si l'utilisateur le demande ou si la contrainte vaut pour plusieurs lancements.
 3. Pour inspecter le routage des fiches, lis seulement leur frontmatter : `grep -H -E '^(batch|level|runner|prefer_runner|fallback_runner):' .agent-tasks/todo/*.md`.
 

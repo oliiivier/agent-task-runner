@@ -12,18 +12,25 @@ Vérifié par des exécutions réelles sur vibe 3.2.7 (connexion OIDC) :
 - avec `accept-edits`, les commandes shell sont refusées en headless mais `outcome` reste `finished` (code 0) ;
 - un niveau `--thinking` non proposé par le modèle fait échouer l'appel (HTTP 400) ;
 - `--model` et `--thinking` ne valent que pour une nouvelle session : omis avec `--resume`.
-Le CLI n'expose ni état de connexion, ni catalogue, ni quota ; `allowed_tools` (syntaxe Claude) n'est pas transmis.
+Connexion et usage mensuel du forfait sont lus via `vibe-app-server` (installé avec `vibe`, protocole interne :
+toute réponse inattendue vaut « inconnu »), sans appel au modèle. Pas de catalogue exposé ; `allowed_tools`
+(syntaxe Claude) n'est pas transmis.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import signal
+import subprocess
 import tempfile
+import threading
 from dataclasses import replace
 from pathlib import Path
 
-from .base import Adapter, AttemptResult, RunRequest
+from .base import Adapter, AttemptResult, RunRequest, WindowQuota, format_reset_delay
 
 # Conversion de l'effort générique vers les niveaux acceptés par chaque modèle.
 _LOW_HIGH_MAX = {"low": "low", "medium": "high", "high": "high", "xhigh": "max", "max": "max"}
@@ -37,6 +44,7 @@ THINKING_MAP: dict[str, dict[str, str]] = {
     "deepseek-v4-1-flash-1017": _LOW_HIGH_MAX,
 }
 
+ACCOUNT_TIMEOUT_SEC = 15  # ~4,5 s constatées, surtout le démarrage de vibe-app-server
 OUTCOME_FINISHED = "finished"
 OUTCOME_TURN_LIMIT = "turn_limit"
 HEADLESS_DENIED_RE = re.compile(r"needs approval, which a headless run cannot give", re.IGNORECASE)
@@ -44,9 +52,86 @@ HEADLESS_DENIED_RE = re.compile(r"needs approval, which a headless run cannot gi
 _STEP_ID_RE = re.compile(r"(?:assistant|reasoning)-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
 
 
+class AccountError(Exception):
+    """Compte Vibe illisible ; `signed_out` si Vibe répond explicitement qu'il n'est pas connecté."""
+
+    def __init__(self, message: str, signed_out: bool = False) -> None:
+        super().__init__(message)
+        self.signed_out = signed_out
+
+
+def read_account(executable: str) -> dict:
+    """Lit le compte (`status`, `plan`, `budget`) en JSON-RPC auprès de `vibe-app-server`, comme `/usage`."""
+    found = shutil.which(executable)
+    if not found:
+        raise AccountError(f"{executable} introuvable dans le PATH")
+    # Même installation que `vibe` : jamais un autre vibe-app-server du PATH.
+    servers = [p.parent / "vibe-app-server" for p in (Path(found), Path(found).resolve())]
+    server = next((p for p in servers if p.is_file()), None)
+    if server is None:
+        raise AccountError("vibe-app-server introuvable à côté de vibe")
+    with tempfile.TemporaryDirectory(prefix="agent-runner-vibe-") as cwd:  # hors dépôt : aucune config projet lue
+        try:
+            proc = subprocess.Popen([str(server)], cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, errors="replace", start_new_session=True)
+        except OSError as exc:
+            raise AccountError(f"impossible de lancer vibe-app-server : {exc}") from exc
+
+        def kill() -> None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+        def send(message: dict) -> None:
+            proc.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+            proc.stdin.flush()
+
+        def call(id_: int, method: str, params: dict) -> dict:
+            send({"id": id_, "method": method, "params": params})
+            for line in proc.stdout:
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(msg, dict) or msg.get("id") != id_ or "method" in msg:
+                    continue  # notification, ou requête du serveur
+                if error := msg.get("error"):
+                    code = error.get("code") if isinstance(error, dict) else error
+                    raise AccountError(f"vibe-app-server : {code} sur {method}", signed_out=code == "unauthorized")
+                return msg["result"]
+            raise AccountError(f"vibe-app-server : pas de réponse à {method}")
+
+        timer = threading.Timer(ACCOUNT_TIMEOUT_SEC, kill)
+        timer.daemon = True
+        timer.start()
+        try:
+            # Sans `entrypoint`, le serveur ignore la connexion du CLI et réclame une clé API.
+            call(1, "initialize", {"clientInfo": {"name": "agent-runner", "version": "1",
+                                                  "entrypoint": "programmatic"}})
+            send({"method": "initialized", "params": {}})
+            opened = call(2, "session/start", {"kind": "ephemeral", "agentConfig": {"cwd": cwd}})
+            account = call(3, "account/read", {"sessionId": opened["state"]["session"]["id"]})["account"]
+            if not isinstance(account, dict):
+                raise TypeError("account")
+            return account
+        except (OSError, KeyError, TypeError) as exc:
+            raise AccountError(f"réponse inattendue de vibe-app-server ({type(exc).__name__})") from exc
+        finally:
+            timer.cancel()
+            kill()
+            proc.wait()
+            for pipe in (proc.stdin, proc.stdout):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass  # requête restée dans le tampon d'un serveur déjà arrêté
+
+
 class VibeAdapter(Adapter):
     name = "vibe"
     executable = "vibe"
+    install_url = "https://mistral.ai/vibe/install.sh"
     default_chain = ["mistral-5-0-nano", "mistral-5-0-flash", "mistral-large-4-0"]
     requires_result = True
     supports_allowed_tools = False  # syntaxe Claude (Bash(git:*)) incompatible avec --enabled-tools
@@ -85,6 +170,8 @@ class VibeAdapter(Adapter):
         },
     }
 
+    _probed_account: dict | None = None  # partagé entre instances : probe et usage en créent chacun une
+
     def __init__(self, exclude: list[str] | None = None) -> None:
         super().__init__(exclude)
         self._seen_steps: set[str] = set()
@@ -98,17 +185,37 @@ class VibeAdapter(Adapter):
         return mapping.get(effort, effort)
 
     def auth_problem(self) -> str | None:
-        # Indéterminable de façon fiable : `vibe config schema` réussit même déconnecté,
-        # l'auth OIDC n'expose pas de variable d'env. On ne bloque pas.
+        try:
+            account = read_account(self.executable)
+        except AccountError as exc:
+            # Autre échec (protocole modifié, délai) : indéterminable, on ne bloque pas.
+            return "non connecté (lancer `vibe`)" if exc.signed_out else None
+        if account.get("status") in ("missing_key", "unauthorized"):
+            return "non connecté (lancer `vibe`)"
+        VibeAdapter._probed_account = account
         return None
 
     def list_models(self) -> dict[str, list[str]] | None:
         # Pas de catalogue exposé : `vibe config schema` est un JSON Schema, pas une liste.
         return None
 
-    def get_usage_windows(self) -> list | None:
-        self.last_usage_error = "non exposé par le CLI"
-        return None
+    def get_usage_windows(self) -> list[WindowQuota] | None:
+        """Part utilisée du forfait mensuel Vibe (seule fenêtre exposée)."""
+        self.last_usage_error = None
+        # La sonde de connexion vient de lire le compte : sa réponse sert une fois, puis on relit.
+        account, VibeAdapter._probed_account = VibeAdapter._probed_account, None
+        try:
+            budget = (account or read_account(self.executable)).get("budget")
+        except AccountError as exc:
+            self.last_usage_error = str(exc)
+            return None
+        used = budget.get("usagePercentage") if isinstance(budget, dict) else None
+        if not isinstance(used, (int, float)):
+            self.last_usage_error = "aucun forfait Vibe lisible (clé API ou droits insuffisants)"
+            return None
+        resets_at = budget.get("resetAt")
+        delay, mins = format_reset_delay(resets_at)
+        return [WindowQuota("mois", float(used), resets_at, delay, mins)]
 
     def resolve_model(self, model: str, effort: str | None, catalog: dict[str, list[str]] | None) -> str:
         return model

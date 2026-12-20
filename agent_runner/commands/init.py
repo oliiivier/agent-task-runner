@@ -11,7 +11,7 @@ from pathlib import Path
 from agent_runner.adapters import ADAPTERS
 from agent_runner.config import DEFAULTS, load_config
 from agent_runner.gitutil import branch_exists, git, repo_root
-from agent_runner.probe import probe_runners
+from agent_runner.probe import is_installed, probe_runners
 from agent_runner.task import Fail, TASKS_DIR, read_tool_resource
 from agent_runner.ui import _ansi
 
@@ -141,13 +141,13 @@ def configure_default_runner(root: Path, cfg_path: Path) -> str | None:
         print(f"avertissement : {exc} ; détection des runners avec la configuration par défaut", file=sys.stderr)
         cfg = json.loads(json.dumps(DEFAULTS))
     status, _ = probe_runners(cfg, ADAPTERS)
-    for r in ADAPTERS:
+    for r in (r for r in ADAPTERS if is_installed(r, cfg)):
         print(f"runner {r} : " + (f"indisponible ({status[r]})" if status[r] else "installé et connecté"))
     current = cfg["default_runner"] if cfg.get("default_runner") in ADAPTERS else "claude"
     chosen = choose_default_runner(current, status)
     if chosen is None:
         print("avertissement : aucun runner utilisable ; default_runner inchangé "
-              f"({current}). Installer/connecter {' ou '.join(ADAPTERS)} puis relancer `agent-runner init`.", file=sys.stderr)
+              f"({current}). Installer (`agent-runner install <agent>`) ou connecter {' ou '.join(ADAPTERS)}, puis relancer `agent-runner init`.", file=sys.stderr)
         return None
     if not cfg_path.exists():
         return chosen

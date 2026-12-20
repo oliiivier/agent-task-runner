@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from agent_runner.adapters.base import AttemptResult, RunRequest
+from agent_runner.adapters import vibe as vibe_module
 from agent_runner.adapters.vibe import THINKING_MAP, VibeAdapter
 
 
@@ -382,19 +386,9 @@ class VibeFinalizeTests(unittest.TestCase):
 
 
 class VibeAuthAndModelsTests(unittest.TestCase):
-    def test_auth_problem_returns_none(self):
-        adapter = VibeAdapter()
-        self.assertIsNone(adapter.auth_problem())
-
     def test_list_models_returns_none(self):
         adapter = VibeAdapter()
         self.assertIsNone(adapter.list_models())
-
-    def test_get_usage_windows_returns_none_with_error(self):
-        adapter = VibeAdapter()
-        result = adapter.get_usage_windows()
-        self.assertIsNone(result)
-        self.assertEqual(adapter.last_usage_error, "non exposé par le CLI")
 
     def test_resolve_model_passthrough(self):
         adapter = VibeAdapter()
@@ -461,6 +455,114 @@ class VibeCapabilitiesTests(unittest.TestCase):
         pricing = adapter.get_model_pricing("mistral-5-0-flash")
         self.assertIsNotNone(pricing)
         self.assertEqual(len(pricing), 4)  # (in, cache_write, cache_read, out)
+
+
+# Imite vibe-app-server 3.2.7 : même ordre imposé, mêmes codes d'erreur, notifications intercalées.
+FAKE_APP_SERVER = r'''#!/usr/bin/env python3
+import json, os, sys, time
+here = os.path.dirname(os.path.realpath(__file__))
+mode = open(os.path.join(here, "mode")).read()
+open(os.path.join(here, "starts"), "a").write("x")
+ready = oidc = False
+def out(**m): print(json.dumps({"jsonrpc": "2.0", **m}), flush=True)
+for line in sys.stdin:
+    m = json.loads(line)
+    method, params, i = m["method"], m["params"], m.get("id")
+    if mode == "hang": time.sleep(60)
+    if mode == "crash": sys.exit(1)
+    if method == "initialize":
+        oidc = params["clientInfo"].get("entrypoint") == "programmatic"
+        out(id=i, result={"protocolVersion": 1})
+    elif method == "initialized":
+        ready = True
+    elif not ready:
+        out(id=i, error={"code": "not_initialized"})
+    elif method == "session/start":
+        print("pas du JSON", flush=True)
+        out(method="session/updated", params={})
+        out(id=i, method="clientTool/x", params={})
+        if mode == "signed_out" or not oidc:
+            out(id=i, error={"code": "unauthorized", "message": "Missing MISTRAL_API_KEY"})
+        elif mode == "changed":
+            out(id=i, result={"other": 1})
+        else:
+            out(id=i, result={"state": {"session": {"id": "s1"}}})
+    elif method == "account/read" and params == {"sessionId": "s1"}:
+        budget = None if mode == "no_budget" else {
+            "usagePercentage": 42.5, "resetAt": "2099-01-19T00:00:00Z", "paygEnabled": False}
+        out(id=i, result={"account": {"status": "unauthorized" if mode == "expired" else "ready", "budget": budget}})
+'''
+
+
+class VibeAccountTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tool, bindir = Path(tmp.name) / "tool", Path(tmp.name) / "bin"
+        self.tool.mkdir()
+        bindir.mkdir()
+        for name, text in (("vibe", "#!/bin/sh\n"), ("vibe-app-server", FAKE_APP_SERVER)):
+            (self.tool / name).write_text(text)
+            (self.tool / name).chmod(0o755)
+        (bindir / "vibe").symlink_to(self.tool / "vibe")  # comme `uv tool install`
+        env = mock.patch.dict(os.environ, {"PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(setattr, VibeAdapter, "_probed_account", None)
+        VibeAdapter._probed_account = None
+        self.mode("ok")
+
+    def mode(self, name: str) -> None:
+        (self.tool / "mode").write_text(name)
+
+    def test_monthly_window(self):
+        adapter = VibeAdapter()
+        [window] = adapter.get_usage_windows()
+        self.assertEqual((window.name, window.utilization, window.resets_at), ("mois", 42.5, "2099-01-19T00:00:00Z"))
+        self.assertGreater(window.reset_minutes, 0)
+        self.assertIsNone(adapter.last_usage_error)
+
+    def test_probe_answer_is_used_once(self):
+        self.assertIsNone(VibeAdapter().auth_problem())
+        VibeAdapter().get_usage_windows()
+        self.assertEqual((self.tool / "starts").read_text(), "x")
+        VibeAdapter().get_usage_windows()  # rafraîchissement en cours de lot : relu pour de vrai
+        self.assertEqual((self.tool / "starts").read_text(), "xx")
+
+    def test_signed_out(self):
+        for mode in ("signed_out", "expired"):
+            with self.subTest(mode):
+                self.mode(mode)
+                self.assertIn("non connecté", VibeAdapter().auth_problem())
+
+    def test_unknown_answers_never_block(self):
+        for mode in ("crash", "changed"):
+            with self.subTest(mode):
+                self.mode(mode)
+                adapter = VibeAdapter()
+                self.assertIsNone(adapter.auth_problem())
+                self.assertIsNone(adapter.get_usage_windows())
+                self.assertIn("vibe-app-server", adapter.last_usage_error)
+
+    def test_missing_app_server(self):
+        (self.tool / "vibe-app-server").unlink()
+        adapter = VibeAdapter()
+        self.assertIsNone(adapter.auth_problem())
+        self.assertIsNone(adapter.get_usage_windows())
+        self.assertIn("introuvable", adapter.last_usage_error)
+
+    def test_no_budget(self):
+        self.mode("no_budget")
+        adapter = VibeAdapter()
+        self.assertIsNone(adapter.get_usage_windows())
+        self.assertIn("aucun forfait", adapter.last_usage_error)
+
+    def test_timeout(self):
+        self.mode("hang")
+        start = time.monotonic()
+        with mock.patch.object(vibe_module, "ACCOUNT_TIMEOUT_SEC", 0.5):
+            self.assertIsNone(VibeAdapter().get_usage_windows())
+        self.assertLess(time.monotonic() - start, 10)
 
 
 if __name__ == "__main__":

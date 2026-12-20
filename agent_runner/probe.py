@@ -17,6 +17,10 @@ def enabled_runners(cfg: dict) -> list[str]:
     return runners
 
 
+def is_installed(runner: str, cfg: dict) -> bool:
+    return shutil.which(adapter_for(runner, cfg).executable) is not None
+
+
 def probe_runners(cfg: dict, runners) -> tuple[dict[str, str | None], dict[str, dict[str, list[str]]]]:
     """Disponibilité de chaque runner (None si utilisable, sinon le motif) et catalogues de modèles.
 
@@ -30,7 +34,7 @@ def probe_runners(cfg: dict, runners) -> tuple[dict[str, str | None], dict[str, 
         adapter = adapter_for(runner, cfg)
         if runner not in enabled:
             status[runner] = "désactivé par `runners` dans config.toml"
-        elif not shutil.which(adapter.executable):
+        elif not is_installed(runner, cfg):
             status[runner] = f"{adapter.executable} introuvable dans le PATH"
         else:
             status[runner], catalog = adapter.probe()

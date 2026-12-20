@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -40,6 +41,31 @@ class WindowQuota:
     resets_at: str | None = None
     reset_delay: str = ""  # ex. "2h15m", "3j 4h", "imminent"
     reset_minutes: float | None = None  # minutes restantes avant reset
+
+
+def format_reset_delay(resets_at: str | None) -> tuple[str, float | None]:
+    """Calcule (délai lisible, minutes restantes) avant le reset."""
+    if not resets_at:
+        return "", None
+    try:
+        clean = resets_at.replace("Z", "+00:00")
+        target = datetime.fromisoformat(clean)
+        now = datetime.now(timezone.utc)
+        diff = (target - now).total_seconds()
+        mins = max(0.0, diff / 60.0)
+        if diff <= 0:
+            return "imminent", 0.0
+        if diff < 3600:
+            return f"{int(diff // 60)}m", mins
+        if diff < 86400:
+            h = int(diff // 3600)
+            m = int((diff % 3600) // 60)
+            return f"{h}h{m:02d}m", mins
+        days = int(diff // 86400)
+        h = int((diff % 86400) // 3600)
+        return f"{days}j {h}h", mins
+    except Exception:
+        return "", None
 
 
 @dataclass
@@ -92,6 +118,9 @@ class Adapter:
     supports_max_budget = False  # le CLI supporte-t-il un plafond financier max_budget_usd ?
     supports_timeout = True  # timeout surveillé par le runner
     recommended_usage = ""
+    install_url = ""  # script d'installation officiel (`agent-runner install <agent>`)
+    install_shell = "bash"  # interpréteur attendu par ce script
+    install_yes_env: dict[str, str] = {}  # variables supprimant ses questions avec `--yes`
     baseline_model: str = ""
     model_metadata: dict[str, dict[str, Any]] = {}
     exclude: list[str] = []  # motifs fnmatch de modèles à ne jamais utiliser via ce CLI

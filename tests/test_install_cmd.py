@@ -1,6 +1,8 @@
 """Tests pour la commande autonome `agent-runner install` (--uninstall)."""
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import shutil
 import stat
@@ -10,8 +12,15 @@ import tempfile
 import unittest
 import zipapp
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from agent_runner.adapters import ADAPTERS
+from agent_runner.cli import build_parser
+from agent_runner.commands import install
+from agent_runner.task import Fail
 
 
 def _build_zipapp(dest: Path) -> Path:
@@ -154,6 +163,71 @@ class TestInstallCommand(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertFalse(self.codex_home.exists())
         self.assertTrue((self.claude_skills / "plan-tasks" / "SKILL.md").is_file())
+
+
+class TestInstallAgents(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.bin = Path(tmp.name)
+        for tool in ("sh", "bash", "chmod"):  # seuls outils visibles : aucun vrai CLI d'agent
+            (self.bin / tool).symlink_to(shutil.which(tool))
+        env = mock.patch.dict(os.environ, {"PATH": str(self.bin), "DEST": str(self.bin)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.urls: list[str] = []
+
+    def _install(self, *argv: str, script: str = "", tty: bool = False, answer: str = "") -> tuple[int, str]:
+        def download(url: str) -> bytes:
+            self.urls.append(url)
+            if not script:
+                raise OSError("hors ligne")
+            return script.encode()
+
+        out = io.StringIO()
+        with mock.patch.object(install, "_download_script", download), \
+                mock.patch.object(install.sys.stdin, "isatty", lambda: tty), \
+                mock.patch("builtins.input", lambda _prompt: answer), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = install.cmd_install(build_parser().parse_args(["install", *argv]))
+        return code, out.getvalue()
+
+    def _script(self, name: str) -> str:
+        return f'#!/bin/sh\necho "$CODEX_NON_INTERACTIVE" > "$DEST/env"\n: > "$DEST/{name}"\n' \
+               f'chmod +x "$DEST/{name}"\n'
+
+    def test_installs_only_missing_agents(self) -> None:
+        (self.bin / "vibe").symlink_to(self.bin / "sh")
+        code, out = self._install("vibe", "codex", "codex", "--yes", script=self._script("codex"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.urls, ["https://chatgpt.com/codex/install.sh"])
+        self.assertIn("vibe : déjà installé", out)
+        self.assertIn("codex : installé", out)
+        self.assertEqual((self.bin / "env").read_text(), "true\n")
+        self.assertFalse((self.bin / "file-outline").exists())  # rien d'autre n'est déployé
+
+    def test_confirmation(self) -> None:
+        with self.assertRaisesRegex(Fail, "--yes"):
+            self._install("vibe", script=self._script("vibe"))
+        self.assertEqual(self._install("vibe", script=self._script("vibe"), tty=True, answer="")[0], 1)
+        self.assertEqual(self.urls, [])
+        self.assertEqual(self._install("vibe", script=self._script("vibe"), tty=True, answer="o")[0], 0)
+
+    def test_failures(self) -> None:
+        code, out = self._install("vibe", "agy", "--yes")
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.urls), 2)  # un échec n'empêche pas les suivants
+        self.assertIn("hors ligne", out)
+        code, out = self._install("vibe", "--yes", script="#!/bin/sh\nexit 3\n")
+        self.assertEqual(code, 1)
+        self.assertIn("code retour 3", out)
+        for argv, message in ((["vibe,agy"], "séparés par des espaces"), (["vibe", "--uninstall"], "--uninstall")):
+            with self.assertRaisesRegex(Fail, message):
+                self._install(*argv)
+
+    def test_every_agent_has_an_official_https_script(self) -> None:
+        for name, adapter in ADAPTERS.items():
+            self.assertTrue(adapter.install_url.startswith("https://"), name)
 
 
 if __name__ == "__main__":

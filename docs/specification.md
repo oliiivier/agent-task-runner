@@ -80,7 +80,7 @@ La commande `agent-runner init [--gitignore] [--with-agent-rules]` adapte un dé
    * Détecte la branche principale (`main` ou `master`).
    * Inspecte les marqueurs à la racine (`Cargo.toml`, `gradlew`, `pyproject.toml`, `package.json`, `tools/check-*.sh`) pour pré-remplir `default_verify_cmd` et `default_allowed_tools` (incluant `Bash(move-lines:*)`).
    * Initialise les chaînes d'escalade par défaut par fournisseur (`[escalation]`).
-   * Vérifie chaque runner (cf. §4.6) et fixe `default_runner` sur un runner **installé et connecté** (préférence : `claude`, puis `agy`, puis `codex`).
+   * Vérifie chaque runner (cf. §4.6) et fixe `default_runner` sur un runner **installé et connecté** (préférence : `claude`, puis `agy`, `codex` et `vibe`). Les CLI non installés ne sont pas listés.
    * Si `config.toml` existe déjà, il n'est jamais régénéré : seule la ligne `default_runner` est réécrite, et uniquement si le runner configuré est devenu indisponible alors qu'un autre est utilisable (commentaires et reste du fichier préservés). Relancer `init` sans changement d'environnement laisse le fichier strictement identique ; si aucun runner n'est utilisable, rien n'est modifié et un avertissement est affiché.
 5. **Injection optionnelle dans les instructions projet (`--with-agent-rules`) :**
    * Ajoute un bloc délimité par des marqueurs idempotents (`<!-- BEGIN agent-task-runner -->` ... `<!-- END agent-task-runner -->`) dans `CLAUDE.md` / règles `agy` rappelant de ne pas toucher à `.agent-tasks/` et de privilégier `move-lines` pour les déplacements de blocs importants.
@@ -178,15 +178,15 @@ Extraire `RemoteSyncBanner` depuis `ReaderScreen.kt` (lignes 1420 à 1790) vers 
 * Chez `agy`, l'effort fait partie de l'identifiant (`gemini-4-neon-high`). La chaîne `[escalation].agy` liste des **familles** ; à chaque tentative, le runner compose `<famille>-<effort>` à partir du champ `effort` (défaut `medium`) en choisissant l'effort disponible le plus proche (à égalité, le plus élevé). Un identifiant complet dans la chaîne ou la fiche est utilisé tel quel. `--effort` n'est transmis qu'à `claude`.
 * Au début de chaque `run` (y compris `--dry-run`), `agy models` est interrogé une fois. Les maillons absents du catalogue sont retirés de la chaîne avec un avertissement ; une tâche dont `model`/`max_model` est absent est rejetée avant toute exécution. Si la commande échoue, agy est considéré comme non connecté et donc indisponible (cf. §4.6).
 * `[exclude_models]` (motifs fnmatch, défaut `agy = ["claude-*"]`) retire du catalogue les modèles à ne jamais utiliser via un CLI : les modèles Claude exposés par agy ont un quota très réduit.
-* `agent-runner models [runner]` affiche d'abord `runners disponibles : …` (et le motif de chaque runner indisponible), puis la chaîne configurée, les exclusions et le catalogue disponible (familles et efforts).
+* `agent-runner models [runner]` affiche d'abord `runners disponibles : …` (et le motif de chaque runner installé mais indisponible ; un CLI non installé est masqué, sauf s'il est nommé), puis la chaîne configurée, les exclusions et le catalogue disponible (familles et efforts).
 
 ### 4.5 bis. Runner optionnel `codex`
 
-`codex exec --json` (OpenAI Codex CLI) est pris en charge en option : absent ou non connecté, il est simplement indisponible et n'a aucun effet (il n'apparaît que dans `agent-runner models`). Chaîne par défaut `gpt-5.6-luna → gpt-5.6-terra → gpt-6-luna` (modèles exposés avec un compte ChatGPT ; à adapter dans `[escalation].codex` pour une clé API). `effort` est transmis via `-c model_reasoning_effort=…` (`low` à `max`). `permission = "accept"` passe `--sandbox workspace-write` (qui monte `.git/` en lecture seule et bloque `git commit`), tandis que `permission = "bypass"` passe `--dangerously-bypass-approvals-and-sandbox`. `allowed_tools` et le budget ne sont pas transmis ; `max_turns` est approché en comptant les actions de l'agent (commandes, modifications de fichiers, outils). Connexion vérifiée par `codex login status` (ou `CODEX_API_KEY`/`OPENAI_API_KEY`).
+`codex exec --json` (OpenAI Codex CLI) est pris en charge en option : absent ou non connecté, il est simplement indisponible et n'a aucun effet. Chaîne par défaut `gpt-5.6-luna → gpt-5.6-terra → gpt-6-luna` (modèles exposés avec un compte ChatGPT ; à adapter dans `[escalation].codex` pour une clé API). `effort` est transmis via `-c model_reasoning_effort=…` (`low` à `max`). `permission = "accept"` passe `--sandbox workspace-write` (qui monte `.git/` en lecture seule et bloque `git commit`), tandis que `permission = "bypass"` passe `--dangerously-bypass-approvals-and-sandbox`. `allowed_tools` et le budget ne sont pas transmis ; `max_turns` est approché en comptant les actions de l'agent (commandes, modifications de fichiers, outils). Connexion vérifiée par `codex login status` (ou `CODEX_API_KEY`/`OPENAI_API_KEY`).
 
 ### 4.5 ter. Runner optionnel `vibe`
 
-`vibe -p --output streaming` (Mistral Vibe) est pris en charge en option. Chaîne par défaut `mistral-5-0-nano → mistral-5-0-flash → mistral-large-4-0`. Le résultat et les métriques sont lus dans `export.json` (`--output-dir`). `effort` est converti vers les niveaux `--thinking` du modèle (Nano, Flash et GLM n'ont pas de `medium` : `high`). `max_turns` est natif ; `allowed_tools` et le budget ne sont pas transmis. `permission = "accept"` passe `--approval-policy accept-edits`, qui refuse les commandes shell en headless ; `permission = "bypass"` passe `--auto-approve`. La connexion n'est pas vérifiable : le runner est disponible dès que l'exécutable est présent.
+`vibe -p --output streaming` (Mistral Vibe) est pris en charge en option. Chaîne par défaut `mistral-5-0-nano → mistral-5-0-flash → mistral-large-4-0`. Le résultat et les métriques sont lus dans `export.json` (`--output-dir`). `effort` est converti vers les niveaux `--thinking` du modèle (Nano, Flash et GLM n'ont pas de `medium` : `high`). `max_turns` est natif ; `allowed_tools` et le budget ne sont pas transmis. `permission = "accept"` passe `--approval-policy accept-edits`, qui refuse les commandes shell en headless ; `permission = "bypass"` passe `--auto-approve`. La connexion et l'usage mensuel du forfait (fenêtre `mois`) sont lus via `vibe-app-server` (JSON-RPC : `initialize`, `session/start` éphémère, `account/read`), sans appel au modèle ; une réponse inattendue vaut « usage inconnu » et ne bloque pas le runner.
 
 ### 4.6. Disponibilité des runners
 
@@ -194,7 +194,7 @@ Un runner est **disponible** s'il remplit trois conditions, vérifiées par `ini
 
 1. **Autorisé** par la clé `runners` de la configuration (défaut : tous ; ex. `runners = ["claude"]` pour écarter `agy` installé mais non souhaité ; l'ordre de la liste est aussi la préférence du repli automatique) ;
 2. **Installé** : exécutable présent dans le `PATH` ;
-3. **Connecté** : `claude auth status` ne renvoie pas `loggedIn: false` (une variable `ANTHROPIC_API_KEY`/`CLAUDE_CODE_OAUTH_TOKEN` suffit ; une sortie illisible n'est pas bloquante) ; `agy models` aboutit.
+3. **Connecté** : `claude auth status` ne renvoie pas `loggedIn: false` (une variable `ANTHROPIC_API_KEY`/`CLAUDE_CODE_OAUTH_TOKEN` suffit ; une sortie illisible n'est pas bloquante) ; `agy models` aboutit ; `vibe-app-server` ne répond pas `unauthorized`.
 
 Un runner indisponible est traité comme un runner évité : ses tâches partent sur leur runner de repli (explicite ou automatique, cf. §4.4) s'il est disponible, sinon le `run` échoue avant toute exécution en indiquant le motif. Le skill `plan-tasks` lit la ligne `runners disponibles` pour ne générer que des fiches exécutables.
 
@@ -266,6 +266,9 @@ Usage:
     --no-escalate                       Désactive l'escalade automatique de modèle en cas d'échec
     --avoid-runner <runner>             Bascule d'emblée sur leur runner de repli les tâches de ce runner (répétable)
   agent-runner models [runner]          Affiche les runners disponibles, leurs capacités fonctionnelles, chaînes, profils modèles et catalogues
+  agent-runner install [agent ...]      Déploie helpers, skills et règles ; avec des agents, installe seulement leurs CLI (script officiel)
+    -y, --yes                           Avec des agents : n'attend pas de confirmation (obligatoire sans terminal)
+    --uninstall                         Retire ce qu'agent-runner a déployé (jamais les CLI d'agents)
   agent-runner status                   Affiche l'avancement, le taux d'escalade et les coûts cumulés
   agent-runner next-id                  Affiche le prochain numéro de fiche libre (todo/, done/ et failed/, tous lots confondus)
   agent-runner retry <id>               Déplace une tâche de failed/ vers todo/ (en retirant le rapport d'erreur)

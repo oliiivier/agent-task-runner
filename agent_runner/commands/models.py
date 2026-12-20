@@ -7,7 +7,7 @@ import json
 from agent_runner.adapters import ADAPTERS
 from agent_runner.config import DEFAULTS, load_config
 from agent_runner.gitutil import repo_root
-from agent_runner.probe import in_catalog, probe_runners
+from agent_runner.probe import in_catalog, is_installed, probe_runners
 from agent_runner.routing import adapter_for
 from agent_runner.task import Fail
 from agent_runner.ui import _ansi
@@ -19,7 +19,8 @@ def cmd_models(args) -> int:
         cfg = load_config(repo_root())
     except Fail:
         cfg = json.loads(json.dumps(DEFAULTS))
-    runners = [args.runner] if args.runner else sorted(ADAPTERS)
+    # Un CLI non installé n'est détaillé que s'il est demandé explicitement.
+    runners = [args.runner] if args.runner else [r for r in sorted(ADAPTERS) if is_installed(r, cfg)]
     status, catalogs = probe_runners(cfg, runners)
     ok = [r for r in runners if not status[r]]
     print(f"runners disponibles : {', '.join(ok) or 'aucun'}")
