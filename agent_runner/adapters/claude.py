@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .base import Adapter, AttemptResult, RunRequest, WindowQuota, format_reset_delay
+from .base import SESSION_MIN, WEEK_MIN, Adapter, AttemptResult, RunRequest, WindowQuota, format_reset_delay
 
 
 def get_claude_oauth_token() -> str | None:
@@ -57,7 +57,7 @@ class ClaudeAdapter(Adapter):
     name = "claude"
     executable = "claude"
     install_url = "https://claude.ai/install.sh"
-    default_chain = ["haiku", "sonnet", "opus", "fable"]
+    default_chain = ["haiku", "sonnet", "opus"]  # `fable` : à ajouter dans [escalation] pour l'activer
     requires_result = True
     supports_allowed_tools = True
     supports_max_turns = True
@@ -65,26 +65,29 @@ class ClaudeAdapter(Adapter):
     supports_max_budget = True
     recommended_usage = "édition chirurgicale, outillage restreint, boucles courtes compilation/test"
     baseline_model = "opus"
+    # Prix officiels (platform.claude.com/docs/en/about-claude/pricing, 20 déc. 2026), cache 5 min :
+    # (entrée, écriture cache, lecture cache, sortie) en $/M.
     model_metadata = {
         "haiku": {
             "level": "N1",
+            "auto": False,  # écarté de l'affectation automatique : `sonnet` démarre aussi le N1
             "context": "200k",
             "cost": "$",
-            "pricing": (0.80, 1.00, 0.08, 4.00),
+            "pricing": (0.10, 0.125, 0.01, 0.50),  # prompts <= 100k tokens ; 5x au-delà
             "desc": "tâches mécaniques, déplacements, format, doc, tests ciblés",
         },
         "sonnet": {
             "level": "N2",
             "context": "200k",
             "cost": "$$",
-            "pricing": (3.00, 3.75, 0.30, 15.00),
+            "pricing": (2.00, 2.50, 0.10, 10.00),
             "desc": "logique locale, 1 à 3 fichiers, nouvelles fonctions, refactor",
         },
         "opus": {
             "level": "N3",
             "context": "200k",
             "cost": "$$$",
-            "pricing": (15.00, 18.75, 1.50, 75.00),
+            "pricing": (4.00, 5.00, 0.20, 20.00),
             "premium": True,
             "desc": "architecture, invariants complexes, concurrence, code sensible",
         },
@@ -92,7 +95,7 @@ class ClaudeAdapter(Adapter):
             "level": "N3+",
             "context": "200k",
             "cost": "$$$$",
-            "pricing": (30.00, 37.50, 3.00, 150.00),
+            "pricing": (8.00, 10.00, 0.20, 40.00),
             "premium": True,
             "desc": "plafond d'escalade ultime, haute ambiguïté",
         },
@@ -145,18 +148,21 @@ class ClaudeAdapter(Adapter):
         five = data.get("five_hour")
         if isinstance(five, dict) and "utilization" in five:
             delay, mins = format_reset_delay(five.get("resets_at"))
-            windows.append(WindowQuota("session (5h)", float(five["utilization"]), five.get("resets_at"), delay, mins))
+            windows.append(WindowQuota("session (5h)", float(five["utilization"]), five.get("resets_at"), delay, mins,
+                                       SESSION_MIN))
 
         seven = data.get("seven_day")
         if isinstance(seven, dict) and "utilization" in seven:
             delay, mins = format_reset_delay(seven.get("resets_at"))
-            windows.append(WindowQuota("semaine (7j)", float(seven["utilization"]), seven.get("resets_at"), delay, mins))
+            windows.append(WindowQuota("semaine (7j)", float(seven["utilization"]), seven.get("resets_at"), delay, mins,
+                                       WEEK_MIN))
 
         for key, label in [("seven_day_sonnet", "sonnet (7j)"), ("seven_day_opus", "opus (7j)")]:
             sub = data.get(key)
             if isinstance(sub, dict) and "utilization" in sub:
                 delay, mins = format_reset_delay(sub.get("resets_at"))
-                windows.append(WindowQuota(label, float(sub["utilization"]), sub.get("resets_at"), delay, mins))
+                windows.append(WindowQuota(label, float(sub["utilization"]), sub.get("resets_at"), delay, mins,
+                                           WEEK_MIN))
 
         return windows or None
 

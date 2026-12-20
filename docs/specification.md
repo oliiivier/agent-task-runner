@@ -7,7 +7,7 @@
 Il repose sur quatre principes fondamentaux :
 
 1. **Découplage planification / exécution :** Un modèle de raisonnement avancé (en session interactive) découpe un chantier complexe en micro-tâches atomiques stockées dans un répertoire `todo/`. Un runner non interactif dépile ensuite ces tâches une par une en contexte vierge.
-2. **Optimisation FinOps par escalade hiérarchique :** Chaque tâche démarre par défaut sur le modèle le plus rapide et économique du fournisseur (`haiku` sur Claude, équivalent rapide sur `agy`). Le runner n'escalade vers le modèle supérieur de la chaîne (`haiku` $\rightarrow$ `sonnet` $\rightarrow$ `opus` $\rightarrow$ `fable`) **qu'en cas d'échec**, en reprenant le travail partiel déjà produit.
+2. **Optimisation FinOps par escalade hiérarchique :** Chaque tâche démarre par défaut sur le modèle le plus rapide et économique du fournisseur (`haiku` sur Claude, équivalent rapide sur `agy`). Le runner n'escalade vers le modèle supérieur de la chaîne (`haiku` $\rightarrow$ `sonnet` $\rightarrow$ `opus`) **qu'en cas d'échec**, en reprenant le travail partiel déjà produit.
 3. **Contrôle d'intégrité externe :** L'agent modifie le code et crée le commit, mais **seul le script orchestrateur** valide les post-conditions (code retour, propreté de l'arbre Git, avancée de `HEAD`, exécution d'une commande de vérification externe), déplace la tâche vers `done/` ou `failed/`, et gère le cycle de vie des branches Git.
 4. **Réutilisabilité multi-projets :** Développé dans un dépôt autonome et installé globalement dans le `PATH`, il initialise et pilote n'importe quel dépôt Git existant de manière non intrusive.
 
@@ -95,8 +95,9 @@ Chaque fournisseur (`runner`) dispose d'une **liste ordonnée de modèles** alla
 
 ```toml
 [escalation]
-claude = ["haiku", "sonnet", "opus", "fable"]
-agy    = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]  # familles, sans suffixe d'effort
+claude = ["haiku", "sonnet", "opus"]                # "fable" : à ajouter pour l'activer
+agy    = ["gemini-4-hydrogen", "gemini-4-neon"]     # familles, sans suffixe d'effort ; "gemini-4-carbon" en option
+vibe   = ["mistral-5-0-flash"]                      # "mistral-5-0-nano" (avant) et "mistral-large-4-0" (après) en option
 ```
 
 Lorsqu'une tâche s'exécute :
@@ -105,7 +106,7 @@ Lorsqu'une tâche s'exécute :
    * Le runner identifie le **modèle suivant** dans la liste ordonnée du fournisseur (jusqu'à `max_model` si spécifié).
    * Le travail partiel déjà écrit sur la branche est **conservé** (comme pour un `--resume`), et le rapport d'erreur de la tentative précédente (extrait des logs ou sortie de `verify_cmd`) est injecté en tête du prompt pour que le modèle supérieur corrige directement le blocage sans refaire le travail déjà accompli.
    * **Exception — `verify_cmd` en échec (y compris délai dépassé) :** avant d'escalader, le runner relance **le même modèle** jusqu'à `verify_retries` fois (défaut `1`), tant que le runner applique `max_turns` (`claude`, `codex`, `vibe` ; jamais `agy`) et qu'il reste au moins 8 tours sur le plafond `max_turns` (le reliquat sert de plafond à la correction : le budget n'est pas remis à zéro). Sur `claude` et `vibe`, la session de l'agent est reprise (`--session-id` puis `--resume`) avec un message court contenant la sortie de `verify_cmd` ; sinon une nouvelle session reçoit le diff et cette sortie. Sur un délai dépassé, le prompt invite à chercher un test bloqué ou un outil à redémarrer.
-3. Si le modèle atteint le sommet de la chaîne (ou `max_model`) et échoue encore, la tâche est déclarée en échec définitif.
+3. Si le modèle atteint le sommet de la chaîne (ou `max_model`) et échoue encore, la tâche est déclarée en échec définitif. Exception : si la chaîne du runner n'a pas de modèle N3 (`vibe`), une fiche affectée automatiquement (cf. §4.4) passe au niveau supérieur chez un autre runner (N1 → N2, N2 → N3), sauf `fallback_runner: none`, `escalate: false`, `model` ou `max_model` ; `allow_premium: false` interdit le passage en N3.
 
 ### 4.2. Contrat du Frontmatter d'une tâche (`todo/NNN-slug.md`)
 
@@ -166,10 +167,17 @@ Extraire `RemoteSyncBanner` depuis `ReaderScreen.kt` (lignes 1420 à 1790) vers 
 ```
 
 
-### 4.4. Routage dynamique entre runners (`fallback_runner`)
+### 4.4. Routage dynamique entre runners (`level`, `fallback_runner`)
+
+* **Affectation par rythme de quota :** pour une fiche avec `level`, sans `runner` ni `prefer_runner`, `[routing.level_runner]` donne soit un runner fixe, soit la liste des runners adaptés au niveau. Dans une liste :
+  1. sont écartés les runners indisponibles ou évités, ceux qui ne peuvent pas commiter avec la `permission` configurée (`vibe` et `codex` en `accept`), ceux dont le modèle de départ exige un `verify_cmd` absent (`vibe` en N2), puis ceux au-delà de `[routing.quota_threshold]` ;
+  2. chacun reçoit un rythme : `(quota restant / 100) / (temps restant / durée de la fenêtre)`, minimum de ses fenêtres d'au moins 24 h (la session de 5 h ne sert que de seuil ; usage inconnu : 1) ;
+  3. le premier de la liste dont le rythme atteint 90 % du meilleur est retenu. Sur `claude`, le N1 démarre alors sur `sonnet` (`haiku` est réservé aux choix explicites).
+
+  Exemple : 80 % restants à 26 h du reset hebdomadaire donnent 5,2, contre 1,0 pour un forfait mensuel neuf : le quota qui va expirer est consommé d'abord.
 
 * **Quota / indisponibilité :** une tentative dont l'erreur CLI correspond à une limite du fournisseur (limite d'usage, `rate limit`, `quota`, `RESOURCE_EXHAUSTED`, surcharge 429/529) est journalisée `quota`. Elle **n'entraîne pas d'escalade** chez ce fournisseur : le runner est marqué indisponible pour le reste du `run`, et la tâche bascule sur `fallback_runner` en conservant le travail partiel.
-* **Transposition des modèles :** `model`, `max_model`, `--model` et le rang atteint sont transposés vers la chaîne du runner de repli selon `[fallback_map.<destination>]` (défaut claude→agy : `haiku→gemini-4-hydrogen`, `sonnet→gemini-4-carbon`, `opus`/`fable→gemini-4-neon` ; agy→claude : `hydrogen→haiku`, `carbon→sonnet`, `neon→opus`), à défaut au rang relatif équivalent arrondi vers le haut.
+* **Transposition des modèles :** `model`, `max_model`, `--model` et le rang atteint sont transposés vers la chaîne du runner de repli selon `[fallback_map.<destination>]` (défaut claude→agy : `haiku→gemini-4-hydrogen`, `sonnet→gemini-4-hydrogen`, `opus`/`fable→gemini-4-neon` ; agy→claude : `hydrogen`/`carbon→sonnet`, `neon→opus`), à défaut au rang relatif équivalent arrondi vers le haut.
 * **Choix au lancement :** `agent-runner run --avoid-runner claude` fait partir d'emblée sur leur `fallback_runner` les tâches dont le runner nominal est `claude` (quota presque plein) sans modifier les fiches ; un runner indisponible (cf. §4.6) est traité de la même façon.
 * **Repli automatique :** une fiche sans `fallback_runner` se replie sur l'autre runner, avec la même transposition des modèles, tant que `auto_fallback = true` (défaut de la configuration). `fallback_runner: none` interdit tout repli pour cette fiche (garde-fous propres à claude : `allowed_tools`, `max_turns`, budget) ; `auto_fallback = false` rétablit globalement « pas de champ = pas de repli ». `--dry-run` signale ces replis par `repli auto`. Les replis vers un runner qui n'applique pas `allowed_tools` (agy, codex) sont signalés par `[sans restriction d'outils]` ; `strict_allowed_tools = true` (défaut `false`) supprime ces replis automatiques et rejette un `fallback_runner` explicite de ce type.
 
@@ -186,7 +194,7 @@ Extraire `RemoteSyncBanner` depuis `ReaderScreen.kt` (lignes 1420 à 1790) vers 
 
 ### 4.5 ter. Runner optionnel `vibe`
 
-`vibe -p --output streaming` (Mistral Vibe) est pris en charge en option. Chaîne par défaut `mistral-5-0-nano → mistral-5-0-flash → mistral-large-4-0`. Le résultat et les métriques sont lus dans `export.json` (`--output-dir`). `effort` est converti vers les niveaux `--thinking` du modèle (Nano, Flash et GLM n'ont pas de `medium` : `high`). `max_turns` est natif ; `allowed_tools` et le budget ne sont pas transmis. `permission = "accept"` passe `--approval-policy accept-edits`, qui refuse les commandes shell en headless ; `permission = "bypass"` passe `--auto-approve`. La connexion et l'usage mensuel du forfait (fenêtre `mois`) sont lus via `vibe-app-server` (JSON-RPC : `initialize`, `session/start` éphémère, `account/read`), sans appel au modèle ; une réponse inattendue vaut « usage inconnu » et ne bloque pas le runner.
+`vibe -p --output streaming` (Mistral Vibe) est pris en charge en option. Chaîne par défaut : `mistral-5-0-flash` seul, en N1 comme en N2. Le résultat et les métriques sont lus dans `export.json` (`--output-dir`). `effort` est converti vers les niveaux `--thinking` du modèle (Nano, Flash et GLM n'ont pas de `medium` : `high`). `max_turns` est natif ; `allowed_tools` et le budget ne sont pas transmis. `permission = "accept"` passe `--approval-policy accept-edits`, qui refuse les commandes shell en headless ; `permission = "bypass"` passe `--auto-approve`. La connexion et l'usage mensuel du forfait (fenêtre `mois`) sont lus via `vibe-app-server` (JSON-RPC : `initialize`, `session/start` éphémère, `account/read`), sans appel au modèle ; une réponse inattendue vaut « usage inconnu » et ne bloque pas le runner.
 
 ### 4.6. Disponibilité des runners
 

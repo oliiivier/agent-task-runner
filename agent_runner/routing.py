@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from agent_runner.adapters import get_adapter
 from agent_runner.task import Fail, Task
 
@@ -93,6 +95,12 @@ def candidate_models(task: Task, cfg: dict, forced: str | None, no_escalate: boo
     model, max_model = task.model, task.max_model
     if task.level and not model:
         lvl_model, lvl_max, _ = level_models(task.level, runner, cfg)
+        if auto_runners(task, cfg):  # saute les modèles réservés à un choix explicite (haiku)
+            infos = {m: adapter_for(runner, cfg).get_model_info(m) or {} for m in chain}
+            i = chain.index(lvl_model)
+            first = next((j for j in range(i, len(chain)) if infos[chain[j]].get("auto", True)), i)
+            if first != i:
+                lvl_model, lvl_max = chain[first], chain[min(first + 1, len(chain) - 1)]
         model = lvl_model
         max_model = max_model or lvl_max
     elif runner != task.runner:
@@ -159,6 +167,84 @@ def check_runner_quota(runner: str, windows: list | None, cfg: dict) -> tuple[bo
     return False, f"{max_w.name} {max_w.utilization:.0f}%"
 
 
+PACE_MIN_WINDOW = 24 * 60  # les fenêtres plus courtes (session 5h) ne servent que de seuil
+PACE_TOLERANCE = 0.9  # rythmes jugés équivalents : l'ordre de la liste tranche
+
+
+def quota_pace(windows: list | None, cfg: dict) -> float | None:
+    """Part de quota restante / part de temps restante, sur la fenêtre longue la plus contrainte.
+
+    1 : consommation au rythme du calendrier ; plus : quota qui sera perdu au reset ; moins : à ménager.
+    Rend comparables un forfait mensuel (vibe) et des forfaits hebdomadaires (claude, agy).
+    """
+    groups = tuple(g.lower() for g in cfg.get("routing", {}).get("model_quota_threshold", {}))
+    paces = []
+    for w in windows or []:
+        if not w.duration_min or w.duration_min < PACE_MIN_WINDOW or (groups and w.name.lower().startswith(groups)):
+            continue
+        time_left = 1.0 if w.reset_minutes is None else min(1.0, max(0.01, w.reset_minutes / w.duration_min))
+        paces.append(max(0.0, 1.0 - w.utilization / 100.0) / time_left)
+    return min(paces) if paces else None
+
+
+def auto_runners(task: Task, cfg: dict) -> list[str]:
+    """Runners entre lesquels choisir selon les quotas ; vide si la fiche ou la configuration en fixe un."""
+    names = cfg.get("routing", {}).get("level_runner", {}).get(task.level) if task.level else None
+    return names if isinstance(names, list) and not task.runner_pinned and not task.prefer_runner else []
+
+
+def _suits(task: Task, runner: str, cfg: dict) -> bool:
+    adapter = adapter_for(runner, cfg)
+    if task.require_commit and cfg.get("permission") != "bypass" and not adapter.commits_with_accept:
+        return False
+    info = adapter.get_model_info(level_models(task.level, runner, cfg)[0] or "") or {}
+    return bool(task.verify_cmd) or task.level not in info.get("needs_verify", ())
+
+
+def pick_by_pace(task: Task, runners: list[str], usage_snapshot: dict, cfg: dict) -> tuple[str, str]:
+    """(runner, raison) : le meilleur rythme de quota parmi `runners` (non vide), hors seuils dépassés."""
+    runners = [r for r in runners if _suits(task, r, cfg)] or runners
+    over = {r: check_runner_quota(r, usage_snapshot.get(r), cfg) for r in runners}
+    usable = [r for r in runners if not over[r][0]]
+    paces = {r: quota_pace(usage_snapshot.get(r), cfg) for r in usable or runners}
+    score = {r: 1.0 if p is None else p for r, p in paces.items()}  # usage inconnu : neutre
+    best = next(r for r in score if score[r] >= PACE_TOLERANCE * max(score.values()))
+    reason = f"niveau {task.level}"
+    if not usable:
+        return best, f"{reason} ({best}: {over[best][1]}, sans alternative)"
+    if any(p is not None for p in paces.values()):
+        reason += ", rythme " + " ".join(f"{r}={'?' if p is None else f'{p:.1f}'}" for r, p in paces.items())
+    elif not usage_snapshot.get(best):
+        reason += ", usage inconnu"
+    skipped = [f"{r}: {note}" for r, (is_over, note) in over.items() if is_over]
+    return best, reason + (f" (évités : {' ; '.join(skipped)})" if skipped else "")
+
+
+def escalate_to_other_runner(task: Task, cfg: dict, runner: str, unavailable: set[str],
+                             usage_snapshot: dict, avoid: set[str], preference_order: list[str]) -> tuple[str, list[str]] | None:
+    """(runner, modèles) du niveau supérieur chez un autre fournisseur, si la chaîne de `runner` n'a pas de N3 (vibe).
+
+    Réservé aux fiches affectées automatiquement ; `fallback_runner: none`, `model`, `max_model` et
+    `escalate: false` l'interdisent, ainsi que `allow_premium: false` pour passer en N3.
+    """
+    level = "N2" if task.level == "N1" else "N3"
+    if not auto_runners(task, cfg) or not task.fallback_runner or not task.escalate \
+            or task.model or task.max_model or (level == "N3" and not task.allow_premium):
+        return None
+
+    def has_level(r: str, wanted: str) -> bool:
+        infos = [adapter_for(r, cfg).get_model_info(m) or {} for m in cfg["escalation"].get(r) or []]
+        return any(i.get("level", "").startswith(wanted) or wanted in i.get("also_levels", ()) for i in infos)
+
+    if has_level(runner, "N3"):
+        return None
+    higher = replace(task, level=level)
+    target, _ = resolve_task_routing(higher, cfg, unavailable | {runner}, usage_snapshot, avoid, preference_order)
+    if target == runner or target in unavailable or not has_level(target, level):
+        return None
+    return target, candidate_models(higher, cfg, None, False, target, windows=usage_snapshot.get(target))
+
+
 def resolve_task_routing(
     task: Task,
     cfg: dict,
@@ -171,7 +257,8 @@ def resolve_task_routing(
 
     Ordre :
     1. Filtre sur les capacités dures (strict_allowed_tools, max_budget_usd).
-    2. Runner épinglé (`runner:` explicite) ou préférence par niveau (`[routing.level_runner]`) / défaut.
+    2. Runner épinglé (`runner:` explicite), préférence (`prefer_runner`, `[routing.level_runner]`) ou défaut.
+       Si `level_runner` donne une liste : runner au meilleur rythme de quota (`pick_by_pace`).
     3. Seuils de fenêtres d'usage (ignoré si usage indisponible ou runner épinglé).
     """
     candidates = [r for r in preference_order if r not in unavailable and r not in avoid]
@@ -207,9 +294,12 @@ def resolve_task_routing(
             return alt, f"repli ({task.runner} indisponible)"
         return task.runner, "indisponible"
 
+    auto = auto_runners(task, cfg)
+    if members := [r for r in auto if r in pool]:
+        return pick_by_pace(task, members, usage_snapshot, cfg)
     level_pref = (
         task.prefer_runner
-        or (cfg.get("routing", {}).get("level_runner", {}).get(task.level) if task.level else None)
+        or (auto[0] if auto else cfg.get("routing", {}).get("level_runner", {}).get(task.level))
         or cfg.get("default_runner")
     )
     if level_pref in pool:

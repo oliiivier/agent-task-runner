@@ -19,9 +19,9 @@ strict_allowed_tools = false   # true : pas de repli auto vers un runner qui ign
 # (`agent-runner models` affiche le catalogue disponible).
 [escalation]
 claude = ["haiku", "sonnet", "opus"]
-agy = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
+agy = ["gemini-4-hydrogen", "gemini-4-neon"]
 codex = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"]
-vibe = ["mistral-5-0-nano", "mistral-5-0-flash", "mistral-large-4-0"]
+vibe = ["mistral-5-0-flash"]
 
 # Modèles à ne jamais utiliser via un CLI (motifs fnmatch).
 [exclude_models]
@@ -30,23 +30,29 @@ agy = ["claude-*"]
 # Équivalences lors d'une bascule vers le runner de repli (table = runner de destination).
 [fallback_map.agy]
 "haiku" = "gemini-4-hydrogen"
-"sonnet" = "gemini-4-carbon"
+"sonnet" = "gemini-4-hydrogen"
 "opus" = "gemini-4-neon"
 "fable" = "gemini-4-neon"
+"mistral-5-0-nano" = "gemini-4-hydrogen"
+"mistral-5-0-flash" = "gemini-4-hydrogen"
+"mistral-large-4-0" = "gemini-4-hydrogen"
 
 [fallback_map.claude]
-"gemini-4-hydrogen" = "haiku"
+"gemini-4-hydrogen" = "sonnet"
 "gemini-4-carbon" = "sonnet"
 "gemini-4-neon" = "opus"
 "mistral-5-0-nano" = "haiku"
 "mistral-5-0-flash" = "sonnet"
-"mistral-large-4-0" = "opus"
+"mistral-large-4-0" = "sonnet"
 
 [fallback_map.vibe]
-"haiku" = "mistral-5-0-nano"
+"haiku" = "mistral-5-0-flash"
 "sonnet" = "mistral-5-0-flash"
-"opus" = "mistral-large-4-0"
-"fable" = "mistral-large-4-0"
+"opus" = "mistral-5-0-flash"
+"fable" = "mistral-5-0-flash"
+"gemini-4-hydrogen" = "mistral-5-0-flash"
+"gemini-4-carbon" = "mistral-5-0-flash"
+"gemini-4-neon" = "mistral-5-0-flash"
 
 # Arguments CLI supplémentaires par runner.
 [extra_args]
@@ -56,10 +62,12 @@ agy = ["claude-*"]
 # vibe = []
 
 # Routage dynamique par niveau (fiches avec `level: N1|N2|N3` sans `runner` épinglé) et seuils de quota.
+# Liste : runners adaptés au niveau, départagés par le rythme (quota restant / temps restant avant reset).
+# Chaîne (ex. N1 = "agy") : runner fixe, sauf quota dépassé ou indisponibilité.
 [routing.level_runner]
-N1 = "agy"
-N2 = "agy"
-N3 = "claude"
+N1 = ["vibe", "agy", "claude", "codex"]
+N2 = ["agy", "claude", "vibe", "codex"]
+N3 = ["claude", "agy"]
 
 [routing.quota_threshold]
 claude = 80.0

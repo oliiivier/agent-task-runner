@@ -14,7 +14,7 @@ from agent_runner.gitutil import git, repo_root
 from agent_runner.merge import finalize_batches
 from agent_runner.probe import check_fallback_map, check_models, enabled_runners, probe_runners
 from agent_runner.queue import UsageCache, apply_strict_allowed_tools, load_queue, validate_queue
-from agent_runner.routing import adapter_for, candidate_models, level_models, resolve_task_routing
+from agent_runner.routing import adapter_for, auto_runners, candidate_models, level_models, resolve_task_routing
 from agent_runner.task import TASKS_DIR, Fail, Task
 from agent_runner.ui import _ansi, _fmt_dur
 
@@ -46,9 +46,10 @@ def print_dry_run(tasks: list[Task], cfg: dict, args, status: dict[str, str | No
             print(_ansi("1;36", f"[{t.batch}]") + f"  branche {_ansi('1', t.branch)} <- {t.base_branch}  "
                   + _ansi("2", f"(merge: {t.merge_strategy})"))
         notes: list[str] = []
+        auto = bool(auto_runners(t, cfg))
         if t.fallback_runner and t.fallback_runner != runner:
             notes.append(_ansi("2", f"(repli {'auto ' if t.fallback_auto else ''}{t.fallback_runner})"))
-        elif runner != t.runner:
+        elif runner != t.runner and not auto:
             notes.append(_ansi("2", f"(au lieu de {t.runner}{', repli auto' if t.fallback_auto else ''})"))
         notes.append(_ansi("2", f"[{routing_reason}]"))
         if runner in args.unavailable:
@@ -90,9 +91,13 @@ def cmd_run(args) -> int:
         print("Aucune tâche à exécuter.")
         return 0
     avoid = set(args.avoid_runner or [])
-    used = {t.runner for t in tasks} | {t.fallback_runner for t in tasks if t.fallback_runner}
     preference = enabled_runners(cfg)  # ordre de `runners` = préférence pour le repli automatique
-    status, args.catalogs = probe_runners(cfg, used | set(preference))
+    status, args.catalogs = probe_runners(
+        cfg, {t.runner for t in tasks} | {t.fallback_runner for t in tasks if t.fallback_runner} | set(preference))
+    for t in tasks:  # affectation automatique : nominal provisoire, choisi parmi les runners utilisables
+        t.runner = next((r for r in auto_runners(t, cfg)
+                         if not status.get(r, "désactivé") and (t.fallback_auto or r != t.fallback_runner)), t.runner)
+    used = {t.runner for t in tasks} | {t.fallback_runner for t in tasks if t.fallback_runner}
     args.status = status
     args.preference = preference
     args.unavailable = {r for r, why in status.items() if why and r in used}

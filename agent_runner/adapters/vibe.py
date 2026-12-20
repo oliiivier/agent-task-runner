@@ -30,7 +30,7 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 
-from .base import Adapter, AttemptResult, RunRequest, WindowQuota, format_reset_delay
+from .base import MONTH_MIN, Adapter, AttemptResult, RunRequest, WindowQuota, format_reset_delay
 
 # Conversion de l'effort générique vers les niveaux acceptés par chaque modèle.
 _LOW_HIGH_MAX = {"low": "low", "medium": "high", "high": "high", "xhigh": "max", "max": "max"}
@@ -132,12 +132,15 @@ class VibeAdapter(Adapter):
     name = "vibe"
     executable = "vibe"
     install_url = "https://mistral.ai/vibe/install.sh"
-    default_chain = ["mistral-5-0-nano", "mistral-5-0-flash", "mistral-large-4-0"]
+    # À ajouter dans [escalation] pour les activer : `mistral-5-0-nano` (avant flash : moins cher, nettement moins
+    # bien noté) et `mistral-large-4-0` (après flash : plus cher, et moins bien noté).
+    default_chain = ["mistral-5-0-flash"]
     requires_result = True
     supports_allowed_tools = False  # syntaxe Claude (Bash(git:*)) incompatible avec --enabled-tools
     supports_resume = True
     supports_max_turns = True  # natif via --max-turns
     supports_max_budget = False  # --max-price sans effet constaté (cost_usd à 0)
+    commits_with_accept = False  # shell refusé en headless
     supports_timeout = True  # surveillance runner uniquement (pas de --time-limit)
     recommended_usage = "tâches Mistral, grand contexte, rapport qualité/prix"
     baseline_model = "mistral-large-4-0"
@@ -152,12 +155,14 @@ class VibeAdapter(Adapter):
             "desc": "tâches mécaniques, format, doc, scripts simples",
         },
         "mistral-5-0-flash": {
-            "level": "N2",
+            "level": "N1",
+            "also_levels": ("N2",),  # point de départ du N1 et du N2 (l'effort les distingue)
             "context": "1M",
             "cost": "$$",
             # input=$0.21/M, cached_input=$0.025/M, output=$0.60/M
             "pricing": (0.21, 0.21, 0.025, 0.60),
-            "desc": "logique standard, nouvelles fonctions, refactor",
+            "needs_verify": ("N2",),  # affecté automatiquement en N2 seulement si `verify_cmd` contrôle le résultat
+            "desc": "mécanique (low) à logique standard, nouvelles fonctions, refactor",
         },
         "mistral-large-4-0": {
             "level": "N3",
@@ -215,7 +220,7 @@ class VibeAdapter(Adapter):
             return None
         resets_at = budget.get("resetAt")
         delay, mins = format_reset_delay(resets_at)
-        return [WindowQuota("mois", float(used), resets_at, delay, mins)]
+        return [WindowQuota("mois", float(used), resets_at, delay, mins, MONTH_MIN)]
 
     def resolve_model(self, model: str, effort: str | None, catalog: dict[str, list[str]] | None) -> str:
         return model

@@ -62,6 +62,13 @@ def models_block() -> str:
 """
 
 
+def level_runner_block() -> str:
+    lines = "\n".join(f"{lvl} = {json.dumps(r)}" for lvl, r in DEFAULTS["routing"]["level_runner"].items())
+    return ("# Liste : runners adaptés au niveau, départagés par le rythme (quota restant / temps restant avant reset).\n"
+            "# Chaîne (ex. N1 = \"agy\") : runner fixe, sauf quota dépassé ou indisponibilité.\n"
+            f"[routing.level_runner]\n{lines}\n")
+
+
 def routing_block() -> str:
     """Sections `[routing*]` aux valeurs par défaut (générées depuis DEFAULTS)."""
     quota_lines = "\n".join(
@@ -69,11 +76,7 @@ def routing_block() -> str:
         for name, threshold in DEFAULTS["routing"]["quota_threshold"].items()
     )
     return f"""# Routage dynamique par niveau (fiches avec `level: N1|N2|N3` sans `runner` épinglé) et seuils de quota.
-[routing.level_runner]
-N1 = "agy"
-N2 = "agy"
-N3 = "claude"
-
+{level_runner_block()}
 [routing.quota_threshold]
 {quota_lines}
 
@@ -209,7 +212,7 @@ def update_config_file(cfg_path: Path, dry_run: bool = False) -> tuple[list[str]
         added.append("routing.level_runner")
         chunks.append(
             "\n# Routage dynamique par niveau (fiches avec `level: N1|N2|N3` sans `runner` épinglé)\n"
-            "[routing.level_runner]\nN1 = \"agy\"\nN2 = \"agy\"\nN3 = \"claude\"\n"
+            + level_runner_block()
         )
     if "quota_threshold" not in routing:
         added.append("routing.quota_threshold")

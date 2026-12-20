@@ -1,6 +1,6 @@
 # Mesurer le gain avec `agent-runner report`
 
-`agent-runner report` (et `report --json`) compare le coût réel d'un lot exécuté par `agent-runner` à deux scénarios de référence sur le modèle N3 de chaque runner (`opus` pour `claude`, `gemini-4-neon` pour `agy`, `gpt-6-luna` pour `codex`, `mistral-large-4-0` pour `vibe`).
+`agent-runner report` (et `report --json`) compare le coût réel d'un lot exécuté par `agent-runner` à deux scénarios de référence sur le modèle N3 de chaque runner (`opus` pour `claude`, `gemini-4-neon` pour `agy`, `gpt-6-luna` pour `codex`, `mistral-large-4-0` pour `vibe`, même s'il n'est pas dans sa chaîne par défaut).
 
 ## Exemple réel sur un lot mixte de 46 tâches (`claude` + `agy`)
 
@@ -23,6 +23,8 @@ Paliers : 8 N1, 29 N2, 9 N3
 Économie estimée : $21.01 réel estimé (dont $15.08 facturé) vs ~$89.79 en tout-N3 (-77 %, borne basse à tokens identiques ; le gain réel est encore supérieur grâce à l'absence de cumul de contexte)
 Session unique N3 (modélisée, recouvrement fichiers 78 %, plafond compaction 150k) : ~$114.04
 ```
+
+> Exemple antérieur à la mise à jour des tarifs du 20 décembre 2026 (Opus, notamment, est passé de 15/75 $ à 4/20 $ par million de tokens) : ses montants « tout-N3 » et « session unique » seraient nettement plus bas aujourd'hui.
 
 ## Comment lire chaque ligne
 

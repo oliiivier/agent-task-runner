@@ -35,16 +35,21 @@ DEFAULTS: dict = {
     # Équivalences explicites lors d'une bascule vers un runner de repli (clé = runner de destination).
     # À défaut, transposition au rang relatif dans la chaîne, arrondie vers le haut.
     "fallback_map": {
-        "agy": {"haiku": "gemini-4-hydrogen", "sonnet": "gemini-4-carbon", "opus": "gemini-4-neon",
-                "fable": "gemini-4-neon"},
-        "claude": {"gemini-4-hydrogen": "haiku", "gemini-4-carbon": "sonnet", "gemini-4-neon": "opus",
-                    "mistral-5-0-nano": "haiku", "mistral-5-0-flash": "sonnet", "mistral-large-4-0": "opus"},
-        "vibe": {"haiku": "mistral-5-0-nano", "sonnet": "mistral-5-0-flash",
-                 "opus": "mistral-large-4-0", "fable": "mistral-large-4-0"},
+        "agy": {"haiku": "gemini-4-hydrogen", "sonnet": "gemini-4-hydrogen", "opus": "gemini-4-neon",
+                "fable": "gemini-4-neon", "mistral-5-0-nano": "gemini-4-hydrogen",
+                "mistral-5-0-flash": "gemini-4-hydrogen", "mistral-large-4-0": "gemini-4-hydrogen"},
+        "claude": {"gemini-4-hydrogen": "sonnet", "gemini-4-carbon": "sonnet", "gemini-4-neon": "opus",
+                    "mistral-5-0-nano": "haiku", "mistral-5-0-flash": "sonnet", "mistral-large-4-0": "sonnet"},
+        "vibe": {"haiku": "mistral-5-0-flash", "sonnet": "mistral-5-0-flash",
+                 "opus": "mistral-5-0-flash", "fable": "mistral-5-0-flash",
+                 "gemini-4-hydrogen": "mistral-5-0-flash", "gemini-4-carbon": "mistral-5-0-flash",
+                 "gemini-4-neon": "mistral-5-0-flash"},
     },
     "extra_args": {},
     "routing": {
-        "level_runner": {"N1": "agy", "N2": "agy", "N3": "claude"},
+        # Liste : runners adaptés au niveau, départagés par le rythme de leurs quotas ; chaîne : runner fixe.
+        "level_runner": {"N1": ["vibe", "agy", "claude", "codex"], "N2": ["agy", "claude", "vibe", "codex"],
+                         "N3": ["claude", "agy"]},
         "quota_threshold": {"claude": 80.0, "agy": 80.0, "codex": 80.0, "vibe": 80.0},
         "model_quota_threshold": {},
         "reset_grace_min": 20,

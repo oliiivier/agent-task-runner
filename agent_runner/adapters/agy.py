@@ -16,7 +16,7 @@ import subprocess
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 
-from .base import Adapter, AttemptResult, RunRequest, WindowQuota
+from .base import SESSION_MIN, WEEK_MIN, Adapter, AttemptResult, RunRequest, WindowQuota
 
 EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"]
 _SUFFIX = re.compile(r"^(?P<family>.+)-(?P<effort>" + "|".join(EFFORT_LEVELS) + r")$")
@@ -83,9 +83,9 @@ def parse_agy_usage(text: str) -> list[WindowQuota]:
 
         if "gemini models" in grp:
             if "five hour" in lim:
-                windows["session"] = WindowQuota("session (5h)", used_pct, reset_str, delay, mins)
+                windows["session"] = WindowQuota("session (5h)", used_pct, reset_str, delay, mins, SESSION_MIN)
             elif "weekly" in lim:
-                windows["weekly"] = WindowQuota("semaine (7j)", used_pct, reset_str, delay, mins)
+                windows["weekly"] = WindowQuota("semaine (7j)", used_pct, reset_str, delay, mins, WEEK_MIN)
 
     ordered: list[WindowQuota] = []
     for k in ("session", "weekly"):
@@ -169,27 +169,29 @@ class AgyAdapter(Adapter):
     executable = "agy"
     install_url = "https://antigravity.google/cli/install.sh"
     # Familles du moins cher au plus puissant ; l'effort est ajouté en suffixe (`<famille>-<effort>`).
-    default_chain = ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
+    # `gemini-4-carbon` : à ajouter dans [escalation] pour l'activer (plus cher que neon, et moins bien noté)
+    default_chain = ["gemini-4-hydrogen", "gemini-4-neon"]
     requires_result = False
     supports_allowed_tools = False
     supports_max_turns = False
     supports_max_budget = False
     recommended_usage = "lecture transverse multi-fichiers, très large contexte (1M+), audits, économie de quota"
     baseline_model = "gemini-4-neon"
+    # Prix officiels (aistudio.google.com/docs/pricing, 20 déc. 2026).
     model_metadata = {
         "gemini-4-hydrogen": {
             "level": "N1",
             "also_levels": ("N2",),  # point de départ du N1 et du N2 (l'effort les distingue)
             "context": "1M+",
             "cost": "$",
-            "pricing": (0.50, 0.50, 0.125, 2.00),
+            "pricing": (1.50, 1.50, 0.075, 7.50),
             "desc": "rapide, mécanique (low) à logique locale (medium), grand contexte, doc/audits",
         },
         "gemini-4-carbon": {
             "level": "N2",
             "context": "1M+",
             "cost": "$$",
-            "pricing": (1.25, 1.25, 0.3125, 10.00),  # estimation : à corriger avec les tarifs réels
+            "pricing": (4.00, 4.00, 0.20, 20.00),
             "premium": True,
             "desc": "logique avancée, refactor transverse multi-fichiers",
         },
@@ -197,7 +199,7 @@ class AgyAdapter(Adapter):
             "level": "N3",
             "context": "1M+",
             "cost": "$$$",
-            "pricing": (2.50, 2.50, 0.625, 15.00),
+            "pricing": (3.00, 3.00, 0.15, 15.00),
             "premium": True,
             "desc": "raisonnement frontière, diagnostic, invariants complexes",
         },

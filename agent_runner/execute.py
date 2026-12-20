@@ -11,7 +11,10 @@ from pathlib import Path
 
 from agent_runner.gitutil import branch_exists, dirty, git, read_tail, untracked
 from agent_runner.prompt import build_prompt, build_resume_prompt
-from agent_runner.routing import adapter_for, candidate_models, level_models, map_model, resolve_task_routing
+from agent_runner.routing import (
+    adapter_for, auto_runners, candidate_models, escalate_to_other_runner, level_models, map_model,
+    resolve_task_routing,
+)
 from agent_runner.task import FAILURE_MARKER, TASKS_DIR, Fail, Task
 from agent_runner.ui import _ansi, _fmt_dur
 from agent_runner.verify import run_verify
@@ -102,7 +105,7 @@ def execute_task(root: Path, cfg: dict, task: Task, args, allow_dirty: bool, pro
                              windows=args.usage_cache.snapshot.get(runner))
     attempts: list[dict] = []
     prev: dict | None = None
-    note = f" (repli de {task.runner})" if runner != task.runner else ""
+    note = f" (repli de {task.runner})" if runner != task.runner and not auto_runners(task, cfg) else ""
     print(_ansi("1", f"=== {progress}{task.id}") + _ansi("2", f" [{task.batch}] branche {task.branch}")
           + f" — {_ansi('32', runner)}{note} [{routing_reason}] : {' -> '.join(queue)}")
 
@@ -185,8 +188,11 @@ def execute_task(root: Path, cfg: dict, task: Task, args, allow_dirty: bool, pro
             # reprenant au rang équivalent, et on le marque indisponible pour les tâches suivantes.
             args.last_quota_hit = True
             unavailable.add(runner)
-            alt = task.fallback_runner if task.fallback_runner not in unavailable else None
-            if alt is None or runner == alt:
+            alts = [task.fallback_runner, task.runner] if task.fallback_runner else []  # None : repli interdit
+            if task.fallback_auto:
+                alts += args.preference
+            alt = next((r for r in alts if r != runner and r not in unavailable | all_unavailable), None)
+            if alt is None:
                 print(_ansi("1;31", f"    quota {runner} atteint, aucun runner de repli disponible.", sys.stderr),
                       file=sys.stderr)
                 break
@@ -197,6 +203,13 @@ def execute_task(root: Path, cfg: dict, task: Task, args, allow_dirty: bool, pro
                                      windows=args.usage_cache.snapshot.get(alt))
             print(_ansi("33", f"    bascule {runner} -> {alt} : {' -> '.join(queue)}"))
             runner = alt
+        elif not queue and not args.model and not args.no_escalate:
+            higher = escalate_to_other_runner(
+                task, cfg, runner, unavailable | all_unavailable, args.usage_cache.snapshot,
+                set(args.avoid_runner or []), args.preference)
+            if higher:
+                print(_ansi("36", f"    fin de chaîne {runner} : passage à {higher[0]} : {' -> '.join(higher[1])}"))
+                runner, queue = higher
 
     # Échec définitif
     if not args.continue_on_error:

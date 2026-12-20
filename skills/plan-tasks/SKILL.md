@@ -18,7 +18,7 @@ Tu planifies ; tu n'exécutes pas. Chaque fiche sera exécutée plus tard par un
 4. **Runners disponibles, capacités et validation des modèles.** Lance `agent-runner models` avant de générer les fiches.
    - **Disponibilité :** Sa première ligne (`runners disponibles : …`) fait foi : n'écris dans `runner` et `fallback_runner` **que des runners disponibles** (installés, connectés et autorisés par `runners` dans `config.toml`). Si un seul est disponible, utilise-le partout, n'écris pas de `fallback_runner` vers le runner absent (`none` reste valable pour interdire le repli) et ignore les consignes propres à l'autre runner ; signale à l'utilisateur le runner indisponible et son motif. Un CLI non installé n'est pas affiché (`agent-runner install <agent>` l'installe : à proposer, jamais à lancer sans accord).
    - **Capacités et fenêtres d'usage :** `agent-runner models` affiche pour chaque runner ses fenêtres d'usage en direct (`session (5h)`, `semaine (7j)`, `mois` pour `vibe` : critère discriminant contre les HTTP 429), ses capacités (`allowed_tools`, `max_turns`, `max_budget`, `timeout`) et ses modèles (`[Niveau | Contexte | Coût]`). Décide du runner et du modèle de chaque fiche d'après ces données (voir *Choisir le runner et le repli*).
-   - **Validation de chaîne :** `model` et `max_model` doivent appartenir à la chaîne `[escalation]` du runner (sinon la fiche est rejetée). Pour `agy`, indique uniquement la **famille** (`gemini-4-carbon`), `effort` compose la variante (`<famille>-<effort>`, ou l'effort disponible le plus proche — ex. `xhigh` devient `high` sur `carbon`) ; n'écris jamais d'identifiant `claude-*` pour `agy` (quota très réduit).
+   - **Validation de chaîne :** `model` et `max_model` doivent appartenir à la chaîne `[escalation]` du runner (sinon la fiche est rejetée). Pour `agy`, indique uniquement la **famille** (`gemini-4-neon`), `effort` compose la variante (`<famille>-<effort>`, ou l'effort disponible le plus proche) ; n'écris jamais d'identifiant `claude-*` pour `agy` (quota très réduit).
 5. **Vérification rapide et ciblée (`verify_cmd`).** Fixe un `verify_cmd` rapide et limité au module modifié (sauf passe finale globale ou audit), pour qu'un échec soit détecté vite et relayé au modèle supérieur sans ralentir chaque tentative. Un agent qui tourne en rond est coupé par `max_turns` (claude) ou `timeout_sec` (agy). Si `verify_cmd` peut être long (simulateur, suite lente), fixe `verify_timeout_sec` ; après un échec, le runner relance une correction sur le même modèle (`verify_retries`, défaut 1) avant d'escalader. La fiabilité de `verify_cmd` conditionne le niveau.
 6. **Un commit par tâche** (`require_commit: true`, message en anglais, format conventionnel), sauf baseline/audit (`require_commit: false`).
 7. **Cohérence de lot.** Regroupe les tâches dépendantes dans un même `batch` avec la même `branch` et fixe `merge_strategy` (`none`, `auto_ff`, `auto_no_ff`).
@@ -36,26 +36,26 @@ Tu planifies ; tu n'exécutes pas. Chaque fiche sera exécutée plus tard par un
 
 | Combinaison estimée | `level` | `effort` | `prefer_runner` | `allow_premium` |
 | :--- | :---: | :---: | :--- | :---: |
-| `logic:none` + `amb:zero` | `N1` | `low` | `agy` (ou `claude` si `move-lines`) | `false` |
+| `logic:none` + `amb:zero` | `N1` | `low` | omis (`claude` si `move-lines`) | `false` |
 | `logic:local` + `verify:strong` + `amb:zero` | `N1` *(escalade N2)* | `medium` | selon `read_footprint` | `false` |
-| `logic:local` + `amb:bounded` | `N2` | `medium` | `agy` si `read:large`, sinon défaut | `false` |
-| `logic:local` + (`verify:compile_only` ou `amb:open`) | `N2` | `high` | selon `read_footprint` | `true` *(autorise `carbon`/`opus` en escalade)* |
+| `logic:local` + `amb:bounded` | `N2` | `medium` | `agy` si `read:large`, sinon omis | `false` |
+| `logic:local` + (`verify:compile_only` ou `amb:open`) | `N2` | `high` | selon `read_footprint` | `true` *(autorise `neon`/`opus` en escalade)* |
 | `logic:systemic` (motif bloquant explicite) | `N3` | `high` | `claude` (ou `agy` si `read:large`) | `true` |
 
 - **Motif obligatoire pour `N3` et `allow_premium: true`** : cite le critère bloquant en commentaire (concurrence, FFI/mémoire, invariant multi-modules, sécurité, `verify:weak`). Sinon reste en `N1`/`N2` avec `allow_premium: false`.
 
-| Niveau | `claude` | `agy` (chaîne : `gemini-4-hydrogen < gemini-4-carbon < gemini-4-neon`) | `max_turns` | `timeout_sec` |
+| Niveau | `claude` | `agy` (chaîne : `gemini-4-hydrogen < gemini-4-neon`) | `max_turns` | `timeout_sec` |
 | :--- | :--- | :--- | :---: | :---: |
 | **N1 — Mécanique** | `model: haiku`, `effort: low`, `max_model: sonnet` | `model: gemini-4-hydrogen`, `effort: low`, `max_model: gemini-4-hydrogen` | 20 | 600 |
-| **N2 — Logique locale** | `model: sonnet`, `effort: medium`, `max_model: opus` | `model: gemini-4-hydrogen`, `effort: medium`, `max_model: gemini-4-carbon` | 30 | 900 |
-| **N3 — Transverse / risqué** | `model: opus`, `effort: high`, `max_model: fable` | `model: gemini-4-neon`, `effort: high` (`xhigh` si très difficile) | 60 | 1500 |
+| **N2 — Logique locale** | `model: sonnet`, `effort: medium`, `max_model: opus` | `model: gemini-4-hydrogen`, `effort: medium`, `max_model: gemini-4-neon` | 30 | 900 |
+| **N3 — Transverse / risqué** | `model: opus`, `effort: high` | `model: gemini-4-neon`, `effort: high` (`xhigh` si très difficile) | 60 | 1500 |
 | **Audit / baseline** | `model: sonnet`, `effort: low`, `escalate: false`, `require_commit: false` | `model: gemini-4-hydrogen`, `effort: low`, `escalate: false`, `require_commit: false` | 20 | 600 |
 
 * **`codex`** (optionnel, seulement s'il figure dans `runners disponibles`) : pas de colonne dédiée ; prends sa chaîne `[escalation].codex` affichée par `agent-runner models` — N1 = premier maillon, N2 = maillon médian, N3 = dernier (sans escalade possible : prévoir un repli) — avec les mêmes `effort`, `max_turns` et `timeout_sec` que la ligne du niveau. Comme `agy`, il ignore `allowed_tools` et le budget.
-* **`vibe`** (optionnel, seulement s'il figure dans `runners disponibles`) : mêmes règles que `codex`, avec la chaîne `[escalation].vibe`. Il applique `max_turns`, mais ignore `allowed_tools` et le budget, et exige `permission = "bypass"` pour commiter.
+* **`vibe`** (optionnel, seulement s'il figure dans `runners disponibles`) : mêmes règles que `codex`, avec la chaîne `[escalation].vibe`. Il applique `max_turns`, mais ignore `allowed_tools` et le budget, et exige `permission = "bypass"` pour commiter. Sa chaîne par défaut n'a que `mistral-5-0-flash` (N1 et N2) : avec `level` seul, l'escalade continue chez un autre runner. Donne un `verify_cmd` aux fiches N2, sinon `vibe` n'est pas retenu.
 * Toujours `escalate: true` (sauf audit). L'effort reste constant lors de l'escalade.
-* **Logique économique :** `haiku` coûte ~20× moins que `sonnet`, mais `opus` ne coûte que ~2× plus que `sonnet` (et `fable` ~2× plus qu'`opus`). Ne démarre sur `haiku` que sur du purement mécanique ; sur une tâche N3, partir directement d'`opus` coûte moins cher qu'un échec `sonnet → opus` laissant un état partiel.
-* **Ajustements :** sur une série de tâches identiques, si la première réussit, les suivantes peuvent descendre d'un niveau. Une tâche N2 couverte par des tests unitaires ciblés dans `verify_cmd` peut démarrer en N1 (`haiku`, `effort: medium`). `fable` sert uniquement de plafond, jamais de point de départ (sauf demande explicite ou `retry` après échec `opus`).
+* **Logique économique :** `haiku` coûte ~20× moins que `sonnet`, mais `opus` ne coûte que ~2× plus que `sonnet`. Ne démarre sur `haiku` que sur du purement mécanique ; sur une tâche N3, partir directement d'`opus` coûte moins cher qu'un échec `sonnet → opus` laissant un état partiel.
+* **Ajustements :** sur une série de tâches identiques, si la première réussit, les suivantes peuvent descendre d'un niveau. Une tâche N2 couverte par des tests unitaires ciblés dans `verify_cmd` peut démarrer en N1 (`haiku`, `effort: medium`). `fable`, `gemini-4-carbon`, `mistral-5-0-nano` et `mistral-large-4-0` sont absents des chaînes par défaut : ne les écris que s'ils figurent dans la chaîne affichée par `agent-runner models`.
 
 ### Quand privilégier N3 (`opus` / `gemini-4-neon`) dès le départ
 - **Concurrence et asynchronisme** : verrous, coroutines/threads, ordre d'événements, conditions de course.
@@ -78,7 +78,7 @@ Examine en premier lieu la ligne `fenêtres d'usage` renvoyée par `agent-runner
   - Si la **session (5h)** ou la **semaine** d'un runner (souvent `claude`) dépasse **75%**, **ne planifie PAS les tâches sur ce runner**. Bascule le nominal vers l'autre runner (`runner: agy`, `fallback_runner: claude`) pour éviter le blocage immédiat à l'exécution (erreur HTTP 429).
   - Si la fenêtre hebdomadaire est critique (> 85%), réserve impérativement le runner saturé aux seules micro-tâches chirurgicales impossibles sur l'autre runner.
 - **Répartition intelligente si marge disponible (< 70%)** :
-  - **Préservation de la session 5h de Claude** : délester systématiquement les tâches mécaniques N1 et la lecture/documentation vers `agy` (`gemini-4-hydrogen` en `low`), afin de conserver le quota horaire et hebdomadaire de Claude pour les tâches complexes N2/N3.
+  - **Laisse `agent-runner` répartir** : avec `level` seul, il compare au lancement le quota restant au temps restant de chaque runner et consomme d'abord celui qui va expirer. N'ajoute `prefer_runner` que pour une raison technique (contexte, outillage) ou une demande de l'utilisateur, pas pour économiser un quota.
   - **Lots volumineux** : sur un lot de plus de 5 tâches, panache les runners selon la nature des tâches au lieu de tout router sur un seul fournisseur.
 
 ### 2. Critères d'affectation technique du runner
@@ -98,7 +98,7 @@ Examine en premier lieu la ligne `fenêtres d'usage` renvoyée par `agent-runner
    - Exécution standard OpenAI si disponible, sans restriction d'outils, avec suivi approché de `max_turns`.
 
 4. **Arbitrage et runner par défaut :**
-   - Si les fenêtres d'usage le permettent et qu'aucun critère technique strict n'impose l'un plutôt que l'autre, prends en priorité le `default_runner` configuré dans `.agent-tasks/config.toml` (affiché par `agent-runner models`).
+   - Si les fenêtres d'usage le permettent et qu'aucun critère technique strict n'impose l'un plutôt que l'autre, écris seulement `level` : `agent-runner` choisit le runner selon les quotas au lancement. Sans `level`, c'est le `default_runner` de `.agent-tasks/config.toml` qui s'applique.
 
 ### Repli systématique (`fallback_runner`)
 

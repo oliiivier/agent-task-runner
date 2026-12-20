@@ -32,28 +32,30 @@ class CodexAdapter(Adapter):
     supports_max_turns = True  # approché (actions d'agent comptées)
     max_turns_partial = True
     supports_max_budget = False
+    commits_with_accept = False  # .git/ monté en lecture seule
     recommended_usage = "exécution standard OpenAI, sans restriction d'outils"
     baseline_model = "gpt-6-luna"
+    # Prix officiels (developers.openai.com/api/docs/pricing, 20 déc. 2026), contexte court.
     model_metadata = {
         "gpt-5.6-luna": {
             "level": "N1",
             "context": "272k",
             "cost": "$",
-            "pricing": (0.40, 0.40, 0.10, 1.60),
+            "pricing": (0.20, 0.25, 0.02, 1.20),
             "desc": "tâches mécaniques, format, doc, scripts simples",
         },
         "gpt-5.6-terra": {
             "level": "N2",
             "context": "272k",
             "cost": "$$",
-            "pricing": (2.00, 2.00, 0.50, 8.00),
+            "pricing": (2.00, 2.50, 0.20, 12.00),
             "desc": "logique standard, nouvelles fonctions, refactor",
         },
         "gpt-6-luna": {
             "level": "N3",
             "context": "272k",
             "cost": "$$$",
-            "pricing": (5.00, 5.00, 1.25, 20.00),
+            "pricing": (0.10, 0.125, 0.01, 0.50),
             "desc": "raisonnement avancé, architecture, diagnostic",
         },
     }

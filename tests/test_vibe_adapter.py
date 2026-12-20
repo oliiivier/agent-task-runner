@@ -442,7 +442,7 @@ class VibeCapabilitiesTests(unittest.TestCase):
     def test_default_chain(self):
         adapter = VibeAdapter()
         self.assertEqual(adapter.default_chain,
-                         ["mistral-5-0-nano", "mistral-5-0-flash", "mistral-large-4-0"])
+                         ["mistral-5-0-flash"])
 
     def test_model_metadata_premium(self):
         adapter = VibeAdapter()

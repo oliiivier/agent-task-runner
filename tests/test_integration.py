@@ -321,7 +321,7 @@ class InitTests(Base):
     def test_init_update_config_force_resets_managed_sections_only(self):
         self.init()
         cfg_path = self.repo / ".agent-tasks/config.toml"
-        stale = cfg_path.read_text().replace('"gemini-4-hydrogen", "gemini-4-carbon", ', '"gemini-3.8-flash", "gemini-4-argon", ')
+        stale = cfg_path.read_text().replace('agy = ["gemini-4-hydrogen", ', 'agy = ["gemini-3.8-flash", "gemini-4-argon", ')
         stale = stale.replace('default_max_turns = 35', 'default_max_turns = 7').replace("# codex = []", 'codex = ["--x"]')
         stale += '\n[routing.model_quota_threshold]\nargon = 60.0\n\n[mon_extra]\nx = 1\n'
         cfg_path.write_text(stale)
@@ -343,7 +343,7 @@ class InitTests(Base):
         self.assertIn("config.toml.bak", r.stdout)
         self.assertEqual((self.repo / ".agent-tasks/config.toml.bak").read_text(), stale)
         cfg = tomllib.loads(cfg_path.read_text())
-        self.assertEqual(cfg["escalation"]["agy"], ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"])
+        self.assertEqual(cfg["escalation"]["agy"], ["gemini-4-hydrogen", "gemini-4-neon"])
         self.assertNotIn("model_quota_threshold", cfg["routing"])
         self.assertEqual(cfg["default_max_turns"], 7)
         self.assertEqual(cfg["extra_args"], {"codex": ["--x"]})
@@ -657,9 +657,9 @@ class RoutingTests(Base):
         r = self.runner("run", FAKE_QUOTA_MODELS="sonnet")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         calls = [(c.get("runner", "claude"), c["model"]) for c in self.calls()]
-        # sonnet -> quota -> carbon (fallback_map), xhigh indisponible sur carbon -> high ;
+        # sonnet -> quota -> hydrogen (fallback_map), même effort ;
         # la tâche 2 part directement sur agy (claude marqué indisponible).
-        self.assertEqual(calls, [("claude", "sonnet"), ("agy", "gemini-4-carbon-high"),
+        self.assertEqual(calls, [("claude", "sonnet"), ("agy", "gemini-4-hydrogen-xhigh"),
                                  ("agy", "gemini-4-hydrogen-low")])
         self.assertNotIn("--effort", self.calls()[1]["argv"])
         self.assertEqual([row[-1] for row in self.usage_rows()], ["quota", "success", "success"])
@@ -696,7 +696,7 @@ class RoutingTests(Base):
         r = self.runner("run", "--dry-run")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("ultra", r.stderr)
-        self.assertIn("gemini-4-hydrogen-high -> gemini-4-carbon-high -> gemini-4-neon-high", r.stdout)
+        self.assertIn("gemini-4-hydrogen-high -> gemini-4-neon-high", r.stdout)
 
     def test_models_reports_availability(self):
         r = self.runner("models", FAKE_AGY_LOGGED_OUT="1")
@@ -736,14 +736,14 @@ class RoutingTests(Base):
     def test_auto_fallback_without_fallback_runner(self):
         self.add_task("01-a.md", model="sonnet", max_model="opus")  # pas de fallback_runner
         r = self.runner("run", "--dry-run", FAKE_CLAUDE_LOGGED_OUT="1")
-        self.assertIn("01-a.md  agy     gemini-4-carbon-medium -> gemini-4-neon-medium  "
+        self.assertIn("01-a.md  agy     gemini-4-hydrogen-medium -> gemini-4-neon-medium  "
                       "(au lieu de claude, repli auto)", r.stdout)
         r = self.runner("run", "--dry-run")
         self.assertIn("01-a.md  claude  sonnet -> opus  (repli auto agy)", r.stdout)
         r = self.runner("run", FAKE_QUOTA_MODELS="sonnet")  # quota : bascule aussi sans fallback_runner
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual([(c.get("runner", "claude"), c["model"]) for c in self.calls()],
-                         [("claude", "sonnet"), ("agy", "gemini-4-carbon-medium")])
+                         [("claude", "sonnet"), ("agy", "gemini-4-hydrogen-medium")])
 
     def test_auto_fallback_disabled_by_config(self):
         cfg = self.repo / ".agent-tasks/config.toml"
@@ -781,7 +781,7 @@ class RoutingTests(Base):
         self.add_task("02-b.md", model="opus")
         r = self.runner("run", "--dry-run", FAKE_CODEX_LOGGED_IN="1", FAKE_CLAUDE_LOGGED_OUT="1",
                         FAKE_AGY_LOGGED_OUT="1")
-        self.assertIn("02-b.md  codex   gpt-5.6-terra -> gpt-6-luna  (au lieu de claude, repli auto)", r.stdout)
+        self.assertIn("02-b.md  codex   gpt-6-luna  (au lieu de claude, repli auto)", r.stdout)
 
     def test_runners_config_disables_runner(self):
         cfg = self.repo / ".agent-tasks/config.toml"
@@ -803,9 +803,9 @@ class RoutingTests(Base):
         self.add_task("03-n3.md", level="N3")
         r = self.runner("run", "--dry-run")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("01-n1.md  agy     gemini-4-hydrogen-low -> gemini-4-carbon-low", r.stdout)
-        self.assertIn("02-n2.md  agy     gemini-4-hydrogen-medium -> gemini-4-carbon-medium", r.stdout)
-        self.assertIn("03-n3.md  claude  opus -> fable", r.stdout)
+        self.assertIn("01-n1.md  agy     gemini-4-hydrogen-low -> gemini-4-neon-low", r.stdout)
+        self.assertIn("02-n2.md  agy     gemini-4-hydrogen-medium -> gemini-4-neon-medium", r.stdout)
+        self.assertIn("03-n3.md  claude  opus  ", r.stdout)
         self.assertIn("[niveau N1, usage inconnu]", r.stdout)
         self.assertIn("[niveau N3, usage inconnu]", r.stdout)
 
@@ -924,13 +924,70 @@ class VibeIntegrationTests(Base):
         self.assertNotIn("--model", calls[1]["argv"])
         self.assertNotIn("--thinking", calls[1]["argv"])
 
+    def _quota(self, name, used, days_left, days):
+        return json.dumps([{"name": name, "utilization": used, "reset_minutes": days_left * 1440.0,
+                            "duration_min": days * 1440.0}])
+
+    def test_quota_pace_drives_dry_run(self):
+        cfg = self.repo / ".agent-tasks/config.toml"
+        self.add_task("01-a.md", level="N2", verify_cmd="true")
+        env = {"FAKE_CLAUDE_USAGE": self._quota("semaine (7j)", 20, 1, 7),
+               "FAKE_AGY_USAGE": self._quota("semaine (7j)", 0, 6.6, 7)}
+        r = self.runner("run", "--dry-run", **env)
+        self.assertIn("01-a.md  claude  sonnet -> opus", r.stdout)
+        self.assertIn("[niveau N2, rythme agy=1.1 claude=5.6", r.stdout)
+        self.assertNotIn("au lieu de", r.stdout)
+        cfg.write_text(cfg.read_text().replace('N2 = ["agy", "claude", "vibe", "codex"]', 'N2 = "agy"'))
+        self.assertIn("01-a.md  agy", self.runner("run", "--dry-run", **env).stdout)  # runner fixe
+        cfg.write_text(cfg.read_text().replace('N2 = "agy"', 'N2 = ["gpt"]'))
+        self.assertIn("[routing.level_runner].N2", self.runner("run", "--dry-run").stderr)
+
+    def _only_vibe_then_claude(self):
+        cfg = self.repo / ".agent-tasks/config.toml"
+        cfg.write_text(cfg.read_text().replace('permission = "accept"', 'permission = "bypass"')
+                       .replace('N2 = ["agy", "claude", "vibe", "codex"]', 'N2 = ["vibe", "claude"]'))
+
+    def test_exhausted_vibe_chain_moves_to_n3_elsewhere(self):
+        self._only_vibe_then_claude()
+        self.add_task("01-a.md", level="N2", verify_cmd="test -f work-3.txt", verify_retries=1)
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("fin de chaîne vibe : passage à claude : opus", r.stdout)
+        self.assertEqual([(c.get("runner", "claude"), c["model"]) for c in self.calls()][-1], ("claude", "opus"))
+
+    def test_exhausted_n1_moves_to_n2_without_premium(self):
+        self._only_vibe_then_claude()
+        self.add_task("01-a.md", level="N1", verify_cmd="test -f work-2.txt", verify_retries=0, allow_premium=False)
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1", FAKE_AGY_LOGGED_OUT="1")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual([(c.get("runner", "claude"), c["model"]) for c in self.calls()],
+                         [("vibe", "mistral-5-0-flash"), ("claude", "sonnet")])
+
+    def test_exhausted_vibe_chain_respects_limits(self):
+        self._only_vibe_then_claude()
+        for i, limit in enumerate(({"fallback_runner": "none"}, {"allow_premium": False}, {"escalate": False})):
+            with self.subTest(limit):
+                self.add_task("01-a.md", level="N2", verify_cmd="false", verify_retries=0, branch=f"feat/l{i}", **limit)
+                r = self.runner("run", FAKE_VIBE_LOGGED_IN="1")
+                self.assertEqual(r.returncode, 1)
+                self.assertNotIn("passage à", r.stdout)
+
+    def test_quota_on_auto_runner_falls_back_even_if_it_is_the_fallback(self):
+        self._only_vibe_then_claude()
+        self.add_task("01-a.md", level="N2", verify_cmd="true", fallback_runner="vibe")
+        usage = self._quota("semaine (7j)", 79, 6, 7)  # claude à ménager : vibe choisi, alors qu'il est aussi le repli
+        r = self.runner("run", FAKE_VIBE_LOGGED_IN="1", FAKE_CLAUDE_USAGE=usage,
+                        FAKE_QUOTA_MODELS="mistral-5-0-flash")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual([c.get("runner", "claude") for c in self.calls()], ["vibe", "claude"])
+
     def test_vibe_models_command(self):
         r = self.runner("models", "vibe", FAKE_VIBE_LOGGED_IN="1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("[vibe]", r.stdout)
-        self.assertIn("mistral-5-0-nano", r.stdout)
         self.assertIn("mistral-5-0-flash", r.stdout)
-        self.assertIn("mistral-large-4-0", r.stdout)
+        for optional in ("mistral-5-0-nano", "mistral-large-4-0"):  # activables dans [escalation]
+            self.assertNotIn(optional, r.stdout)
         # Pas de catalogue exposé
         self.assertIn("pas de catalogue exposé", r.stdout)
         # Fenêtres d'usage non disponibles
@@ -1031,7 +1088,7 @@ class ImprovementTests(Base):
 
     def test_agy_headless_permission_denied_stops_escalation(self):
         self.init()
-        self.add_task("01-a.md", runner="agy", model="gemini-4-hydrogen", max_model="gemini-4-carbon")
+        self.add_task("01-a.md", runner="agy", model="gemini-4-hydrogen", max_model="gemini-4-neon")
         r = self.runner("run", FAKE_AGY_HEADLESS_DENIED="1")
         self.assertEqual(r.returncode, 1)
         self.assertIn('permission = "bypass"', r.stderr)

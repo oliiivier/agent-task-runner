@@ -156,8 +156,12 @@ def parse_task(path: Path, cfg: dict) -> Task:
         default_r = cfg["default_runner"]
         if not runner_pinned and level:
             lvl_r = cfg.get("routing", {}).get("level_runner", {}).get(level)
-            if lvl_r in ADAPTERS:
-                default_r = lvl_r
+            names = lvl_r if isinstance(lvl_r, list) else [lvl_r] if lvl_r else []
+            if any(n not in ADAPTERS for n in names):
+                raise Fail(f"config [routing.level_runner].{level} : runner ou liste de runners attendu parmi "
+                           f"{', '.join(ADAPTERS)} (reçu {lvl_r!r})")
+            # Liste : nominal provisoire, le runner effectif est choisi au lancement selon les quotas.
+            default_r = next((n for n in names if n != meta.get("fallback_runner")), default_r)
         # La préférence souple prime sur le niveau pour le runner nominal (repli auto et validation du repli).
         if not runner_pinned and meta.get("prefer_runner") in ADAPTERS:
             default_r = meta["prefer_runner"]

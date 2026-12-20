@@ -32,6 +32,11 @@ class RunRequest:
     resume: bool = False  # True : reprend la session `session_id` au lieu d'en créer une
 
 
+SESSION_MIN = 5 * 60
+WEEK_MIN = 7 * 24 * 60
+MONTH_MIN = 30.44 * 24 * 60  # durée moyenne : les mois ont 28 à 31 jours
+
+
 @dataclass
 class WindowQuota:
     """Fenêtre de consommation (session glissante, semaine, quota modèle)."""
@@ -41,6 +46,7 @@ class WindowQuota:
     resets_at: str | None = None
     reset_delay: str = ""  # ex. "2h15m", "3j 4h", "imminent"
     reset_minutes: float | None = None  # minutes restantes avant reset
+    duration_min: float | None = None  # durée totale de la fenêtre (None : inconnue, ignorée par le rythme)
 
 
 def format_reset_delay(resets_at: str | None) -> tuple[str, float | None]:
@@ -116,6 +122,7 @@ class Adapter:
     supports_max_turns = False  # le CLI applique-t-il ou permet-il d'appliquer max_turns ?
     max_turns_partial = False  # max_turns est-il approché (comptage indirect) plutôt que natif ?
     supports_max_budget = False  # le CLI supporte-t-il un plafond financier max_budget_usd ?
+    commits_with_accept = True  # `permission = "accept"` permet-il `git commit` (sans réglage du CLI connu) ?
     supports_timeout = True  # timeout surveillé par le runner
     recommended_usage = ""
     install_url = ""  # script d'installation officiel (`agent-runner install <agent>`)
